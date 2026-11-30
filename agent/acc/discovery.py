@@ -29,6 +29,11 @@ def configured_executables():
 def classify(exe, argv, configured=None):
     if not exe or not argv:
         return None
+    normalized = exe.replace("\\", "/").lower()
+    if ("/contents/macos/" in normalized and "/codexcli.app/contents/macos/codex" not in normalized
+            or "/anthropicclaude/" in normalized or "/windowsapps/claude" in normalized
+            or any(a.startswith("--type=") for a in argv[1:])):
+        return None
     name = Path(exe).name.lower().removesuffix(".exe")
     args = argv[1:]
     path = os.path.normcase(os.path.realpath(exe))
@@ -66,7 +71,8 @@ def scan(processes=None):
             with proc.oneshot():
                 if not owned(proc) or proc.status() == psutil.STATUS_ZOMBIE:
                     continue
-                provider = classify(proc.exe(), proc.cmdline(), configured)
+                exe = proc.exe()
+                provider = classify(exe, proc.cmdline(), configured)
                 if not provider:
                     continue
                 try:
@@ -74,14 +80,17 @@ def scan(processes=None):
                 except psutil.AccessDenied:
                     cwd = None
                 found[proc.pid] = dict(pid=proc.pid, parent=proc.ppid(), identity=identity(proc),
-                                       provider=provider, cwd=cwd, started=proc.create_time())
+                                       provider=provider, cwd=cwd, started=proc.create_time(),
+                                       node_launcher=Path(exe).stem.lower() in ("node", "nodejs"))
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
     # npm launchers can own a native CLI child. Control the worker, remember its
     # launcher PID for correlation with acc run, which launched the parent.
     parents = {p["parent"] for p in found.values() if p["parent"] in found
-               and found[p["parent"]]["provider"] == p["provider"]}
+               and found[p["parent"]]["node_launcher"] and found[p["parent"]]["provider"] == p["provider"]
+               and not p["node_launcher"]}
     for row in found.values():
+        del row["node_launcher"]
         if row["parent"] in parents:
             row["launcher"] = row["parent"]
     return [p for pid, p in found.items() if pid not in parents]

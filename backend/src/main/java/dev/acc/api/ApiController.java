@@ -301,8 +301,14 @@ public class ApiController {
 
     @GetMapping("/sessions")
     public Object sessions(@RequestParam(required = false) String projectId, @RequestParam(required = false) String agentId,
-                           @RequestParam(defaultValue = "false") boolean active, @RequestParam(defaultValue = "300") int limit) {
-        return agents.listSessions(projectId == null ? null : projects.resolveId(projectId), agentId, active, Math.min(limit, 1000));
+                           @RequestParam(defaultValue = "false") boolean active, @RequestParam(defaultValue = "300") int limit,
+                           @RequestParam(defaultValue = "0") int offset) {
+        return agents.listSessions(projectId == null ? null : projects.resolveId(projectId), agentId, active, Math.clamp(limit, 1, 1000), Math.max(offset, 0));
+    }
+
+    @PostMapping("/sessions/{id}/stop")
+    public Object stopProcess(@PathVariable String id, @RequestBody JsonNode body) {
+        return agents.requestProcessStop(id, In.of(body).req("processIdentity"));
     }
 
     @GetMapping("/sessions/{id}")

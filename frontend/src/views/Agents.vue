@@ -13,28 +13,44 @@ const route = useRoute()
 const tab = ref<string>(String(route.query.tab ?? 'sessions'))
 const agents = ref<any[] | null>(null); const sessions = ref<any[] | null>(null)
 const q = ref('')
+const error = ref('')
+let generation = 0
+async function sessionRows(active: boolean) {
+  const rows = new Map<string, any>()
+  for (let offset = 0; ; offset += 300) {
+    const page = await api.get<any[]>('/sessions' + qs({ active, limit: 300, offset }))
+    for (const s of page) rows.set(s.id, s)
+    if (page.length < 300 || !active) return [...rows.values()]
+  }
+}
 async function load() {
-  const [a, s] = await Promise.all([api.get('/agents'), api.get('/sessions' + qs({ active: tab.value === 'sessions' ? 'true' : '', limit: 300 }))])
-  agents.value = a; sessions.value = s
+  const request = ++generation
+  try {
+    const [a, s] = await Promise.all([api.get('/agents'), sessionRows(tab.value === 'sessions')])
+    if (request === generation) { agents.value = a; sessions.value = s; error.value = '' }
+  } catch (e: any) {
+    if (request === generation) error.value = '세션 조회 실패 · ' + e.message
+  }
 }
 onMounted(load)
 onLive(load, m => m.eventType.startsWith('session') || m.eventType.startsWith('agent') || m.eventType.startsWith('task'))
 function setTab(t: string) { tab.value = t; sessions.value = null; load() }
-const filtered = computed(() => !sessions.value ? null : sessions.value.filter(s => !q.value || JSON.stringify([s.agentName, s.projectKey, s.providerId, s.gitBranch, s.currentStep]).toLowerCase().includes(q.value.toLowerCase())))
+const filtered = computed(() => !sessions.value ? null : sessions.value.filter(s => !q.value || JSON.stringify([s.agentName, s.hostname, s.pid, s.cwd, ...(s.tasks ?? []).map((t: any) => t.key + " " + t.title), s.projectKey, s.providerId, s.gitBranch, s.currentStep]).toLowerCase().includes(q.value.toLowerCase())))
 </script>
 <template>
   <div class="page">
-    <div class="page-h"><h1>Agents · Sessions</h1><span class="grow" /><input v-model="q" class="input" placeholder="Filter sessions" aria-label="Filter sessions" /></div>
+    <div class="page-h"><h1>AI 세션</h1><span class="grow" /><input v-model="q" class="input" placeholder="세션 검색" aria-label="세션 검색" /></div>
     <div class="tabs" role="tablist">
       <button role="tab" :aria-selected="tab === 'sessions'" @click="setTab('sessions')">활성 세션</button>
       <button role="tab" :aria-selected="tab === 'history'" @click="setTab('history')">세션 실행 이력</button>
-      <button role="tab" :aria-selected="tab === 'agents'" @click="setTab('agents')">AI Agent 목록</button>
+      <button role="tab" :aria-selected="tab === 'agents'" @click="setTab('agents')">에이전트 목록</button>
     </div>
-    <SessionTable v-if="tab !== 'agents'" :rows="filtered" :empty="tab === 'sessions' ? 'No active sessions. Agents appear here once hooks, `acc run`, or MCP register them.' : 'No sessions yet.'" />
+    <div v-if="error" class="banner bad" role="alert">{{ error }} <button class="btn sm" @click="load">다시 조회</button></div>
+    <SessionTable v-if="tab !== 'agents'" :rows="filtered" :empty="tab === 'sessions' ? '활성 세션이 없습니다. AI를 실행한 컴퓨터에서 수집기(acc collect)가 실행 중인지 확인하세요.' : '세션 이력이 없습니다.'" />
     <div v-else class="tbl-wrap">
       <Empty v-if="!agents" loading />
       <table v-else-if="agents.length" class="tbl">
-        <thead><tr><th>Agent</th><th>Provider</th><th>Integration</th><th>Model</th><th>Role</th><th>Host</th><th>Active / total sessions</th><th>Current tasks</th><th>Last signal</th><th>Tokens</th><th>Cost</th></tr></thead>
+        <thead><tr><th>에이전트</th><th>공급자</th><th>연동 방식</th><th>모델</th><th>역할</th><th>호스트</th><th>활성 / 전체 세션</th><th>현재 작업</th><th>마지막 신호</th><th>토큰</th><th>비용</th></tr></thead>
         <tbody>
           <tr v-for="a in agents" :key="a.id" tabindex="0" @click="openPanel({ type: 'agent', id: a.id, data: a })" @keydown.enter="openPanel({ type: 'agent', id: a.id, data: a })">
             <td><b>{{ a.name }}</b></td><td>{{ a.providerName }}</td><td><Status kind="integration" :value="a.integrationLevel" /></td><td class="dim">{{ a.model ?? '—' }}</td>
@@ -44,7 +60,7 @@ const filtered = computed(() => !sessions.value ? null : sessions.value.filter(s
           </tr>
         </tbody>
       </table>
-      <Empty v-else text="No agents registered." />
+      <Empty v-else text="등록된 에이전트가 없습니다." />
     </div>
   </div>
 </template>

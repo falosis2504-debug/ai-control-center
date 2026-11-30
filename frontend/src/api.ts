@@ -17,7 +17,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   if (res.status === 401) {
     auth.set(null)
     if (location.pathname !== '/login') location.href = '/login'
-    throw new ApiError(401, 'UNAUTHORIZED', 'Session expired')
+    throw new ApiError(401, 'UNAUTHORIZED', '로그인이 만료되었습니다.')
   }
   const text = await res.text()
   const data = text ? JSON.parse(text) : null

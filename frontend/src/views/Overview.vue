@@ -20,17 +20,17 @@ void fmtNum
 </script>
 <template>
   <div class="page">
-    <div class="page-h"><h1>종합 현황 <span class="dim" style="font-weight:400">Overview</span></h1></div>
-    <div v-if="err" class="banner bad">Cannot load overview: {{ err }}</div>
+    <div class="page-h"><h1>종합 현황 <span class="dim" style="font-weight:400">종합 현황</span></h1></div>
+    <div v-if="err" class="banner bad">종합 현황을 불러올 수 없습니다. {{ err }}</div>
 
     <!-- 1. what needs me (first 5 seconds) -->
     <div v-if="o && (o.counts.approvalsPending || o.counts.tasksWaiting || o.counts.tasksOrphaned || o.counts.conflictsOpen || o.counts.tasksReview || overBudget.length)" class="banner warn" role="status">
-      <b>Needs attention:</b>
-      <router-link v-if="o.counts.tasksReview" to="/tasks?status=REVIEW">{{ o.counts.tasksReview }} awaiting review</router-link>
-      <router-link v-for="p in overBudget" :key="p.id" :to="'/projects/' + p.key">{{ p.key }} budget {{ p.budget.state.toLowerCase() }} ({{ p.budget.usedPct }}%)</router-link>
-      <router-link v-if="o.counts.approvalsPending" to="/actions">{{ o.counts.approvalsPending }} approval(s) waiting</router-link>
-      <router-link v-if="o.counts.tasksOrphaned" to="/actions">{{ o.counts.tasksOrphaned }} orphaned task(s)</router-link>
-      <router-link v-if="o.counts.conflictsOpen" to="/observability?tab=conflicts">{{ o.counts.conflictsOpen }} conflict(s)</router-link>
+      <b>조치 필요</b>
+      <router-link v-if="o.counts.tasksReview" to="/tasks?status=REVIEW">{{ o.counts.tasksReview }} 건 검토 대기</router-link>
+      <router-link v-for="p in overBudget" :key="p.id" :to="'/projects/' + p.key">{{ p.key }} 예산 {{ p.budget.state.toLowerCase() }} ({{ p.budget.usedPct }}%)</router-link>
+      <router-link v-if="o.counts.approvalsPending" to="/actions">{{ o.counts.approvalsPending }} 건 승인 대기</router-link>
+      <router-link v-if="o.counts.tasksOrphaned" to="/actions">{{ o.counts.tasksOrphaned }} 건 재배정 필요</router-link>
+      <router-link v-if="o.counts.conflictsOpen" to="/observability?tab=conflicts">{{ o.counts.conflictsOpen }} 건 충돌</router-link>
     </div>
 
     <div class="kpis" v-if="o">
@@ -53,47 +53,47 @@ void fmtNum
         <div class="tbl-wrap">
           <Empty v-if="!o" loading />
           <table v-else-if="o.projects.length" class="tbl">
-            <thead><tr><th>Project</th><th>Done</th><th title="running / blocked / verifying / review">▶ ■ ◔ ◎</th><th style="width:42%">Now</th><th>Budget</th><th>Updated</th></tr></thead>
+            <thead><tr><th>프로젝트</th><th>완료</th><th title="실행 / 차단 / 검증 / 검토">▶ ■ ◔ ◎</th><th style="width:42%">현재 작업</th><th>예산</th><th>수정 일시</th></tr></thead>
             <tbody>
               <tr v-for="p in o.projects" :key="p.id" tabindex="0" @click="router.push('/projects/' + p.key)" @keydown.enter="router.push('/projects/' + p.key)">
                 <td><b>{{ p.key }}</b> <span class="dim">{{ p.name }}</span></td>
                 <td class="num"><span class="prog"><span class="bar"><i :style="{ width: pct(p) + '%' }" /></span>{{ p.taskDone }}/{{ p.taskTotal }}</span></td>
-                <td class="num" :title="`${p.taskRunning} running, ${p.taskBlocked} blocked, ${p.taskVerifying} verifying, ${p.taskReview} awaiting review`">
+                <td class="num" :title="`${p.taskRunning}개 실행, ${p.taskBlocked}개 차단, ${p.taskVerifying}개 검증, ${p.taskReview}개 검토 대기`">
                   {{ p.taskRunning }} · <span :class="{ bad: p.taskBlocked }">{{ p.taskBlocked }}</span> · {{ p.taskVerifying }} · <b v-if="p.taskReview">{{ p.taskReview }}</b><span v-else>0</span></td>
                 <td class="ellipsis wrap" style="white-space:normal;max-width:240px">
                   <div v-for="t in (p.currentTasks ?? []).slice(0, 3)" :key="t.id" class="row" style="height:24px">
                     <Status :value="t.status" /><a href="#" class="mono" @click.stop.prevent="openPanel({ type: 'task', id: t.id })">{{ t.key }}</a><span class="ellipsis grow">{{ t.title }}</span><span class="dim">{{ t.assignee ?? '' }}</span>
                   </div>
-                  <span v-if="!p.currentTasks" class="dim">idle</span>
+                  <span v-if="!p.currentTasks" class="dim">대기</span>
                 </td>
-                <td><template v-if="p.budget?.configured"><span class="tag" :class="p.budget.state === 'EXCEEDED' ? 'bad' : p.budget.state === 'WARNING' ? 'warn' : ''">{{ p.budget.usedPct }}% of {{ money(p.budget.amount, p.budget.currency) }}</span></template>
-                  <span v-else class="dim" title="No budget in the project policy">—</span></td>
+                <td><template v-if="p.budget?.configured"><span class="tag" :class="p.budget.state === 'EXCEEDED' ? 'bad' : p.budget.state === 'WARNING' ? 'warn' : ''">{{ p.budget.usedPct }}% · 예산 {{ money(p.budget.amount, p.budget.currency) }}</span></template>
+                  <span v-else class="dim" title="프로젝트 예산 미설정">—</span></td>
                 <td class="dim">{{ ago(p.lastEventAt) }}</td>
               </tr>
             </tbody>
           </table>
-          <Empty v-else>No active projects. Create one under <router-link to="/projects">Projects</router-link>.</Empty>
+          <Empty v-else>활성 프로젝트가 없습니다. 새 프로젝트 등록은 <router-link to="/projects">프로젝트</router-link>.</Empty>
         </div>
 
-        <h2 style="margin-top:18px">실행 중인 AI 작업 <span class="dim" style="text-transform:none;letter-spacing:0">(attempts · control · cost)</span></h2>
+        <h2 style="margin-top:18px">실행 중인 AI 작업 <span class="dim" style="text-transform:none;letter-spacing:0">(실행 · 제어 · 비용)</span></h2>
         <div class="tbl-wrap">
           <table v-if="o?.runningRuns.length" class="tbl">
-            <thead><tr><th>Task</th><th>Agent</th><th>Control</th><th>Signal</th><th>Running</th><th>Cost</th><th>Stop</th></tr></thead>
+            <thead><tr><th>작업</th><th>에이전트</th><th>제어</th><th>연결 신호</th><th>실행 중</th><th>비용</th><th>중단</th></tr></thead>
             <tbody><tr v-for="r in o.runningRuns" :key="r.id" tabindex="0" @click="openPanel({ type: 'task', id: r.taskId })" @keydown.enter="openPanel({ type: 'task', id: r.taskId })">
               <td style="max-width:240px" :title="r.title"><span class="mono">{{ r.taskKey }}</span> {{ r.title }} <span class="dim">#{{ r.attemptNo }}</span></td>
               <td style="max-width:170px" :title="r.model">{{ r.agentName }}</td>
               <td><Status kind="control" :value="r.controlLevel" /></td>
               <td><Status v-if="r.liveness" kind="liveness" :value="r.liveness" /><span class="dim"> {{ ago(r.lastHeartbeatAt ?? r.lastActivityAt) }}</span></td>
-              <td class="dim">{{ ago(r.startedAt).replace(' ago', '') }} · {{ r.toolCalls }} tools</td>
-              <td class="num">{{ money(r.costAmount, r.currency) }}<span v-if="r.unpricedRecords" class="tag warn" title="usage without a price">?</span></td>
-              <td><span v-if="r.cancelRequestedAt" class="tag warn" :title="r.cancelReason">⏹ requested</span><span v-else class="dim">—</span></td>
+              <td class="dim">{{ ago(r.startedAt).replace(' 전', '') }} · {{ r.toolCalls }} 회 도구 호출</td>
+              <td class="num">{{ money(r.costAmount, r.currency) }}<span v-if="r.unpricedRecords" class="tag warn" title="단가 미등록 사용량">?</span></td>
+              <td><span v-if="r.cancelRequestedAt" class="tag warn" :title="r.cancelReason">⏹ 요청됨</span><span v-else class="dim">—</span></td>
             </tr></tbody>
           </table>
-          <Empty v-else :loading="!o" text="No AI attempt is running." />
+          <Empty v-else :loading="!o" text="실행 중인 AI 작업이 없습니다." />
         </div>
 
-        <h2 style="margin-top:18px">다음 실행 예정 <span class="dim" style="text-transform:none;letter-spacing:0">(ready, dependencies met)</span></h2>
-        <TaskTable :rows="o ? o.nextUp : null" show-project empty="Nothing ready to start." />
+        <h2 style="margin-top:18px">다음 실행 예정 <span class="dim" style="text-transform:none;letter-spacing:0">(선행 작업 완료)</span></h2>
+        <TaskTable :rows="o ? o.nextUp : null" show-project empty="실행 가능한 작업이 없습니다." />
       </section>
 
       <section class="section">
@@ -105,15 +105,15 @@ void fmtNum
               <Status :value="t.status" /><span class="mono">{{ t.key }}</span><span class="grow ellipsis" :title="t.blocker">{{ t.title }}</span>
             </li>
           </ul>
-          <Empty v-else text="Nothing blocked or waiting." />
+          <Empty v-else text="차단 또는 대기 중인 작업이 없습니다." />
         </div>
-        <h2 style="margin-top:18px">검토 부하 <span class="dim" style="text-transform:none;letter-spacing:0">(limit {{ o?.reviewQueueLimit }} per reviewer)</span></h2>
+        <h2 style="margin-top:18px">검토 부하 <span class="dim" style="text-transform:none;letter-spacing:0">(검토자당 최대 {{ o?.reviewQueueLimit }} 건)</span></h2>
         <div class="card">
           <ul v-if="o?.reviewLoad.length" class="dp-list" style="padding:4px 10px">
             <li v-for="r in o.reviewLoad" :key="r.reviewer"><span class="grow">{{ r.reviewer }} <span v-if="r.reviewerStatus && r.reviewerStatus !== 'UNSET'" class="tag">{{ r.reviewerStatus.toLowerCase() }}</span></span>
-              <span class="tag" :class="r.queue > o.reviewQueueLimit ? 'bad' : ''">{{ r.queue }} waiting</span><span class="dim">oldest {{ ago(r.oldest) }}</span></li>
+              <span class="tag" :class="r.queue > o.reviewQueueLimit ? 'bad' : ''">{{ r.queue }} 건 대기</span><span class="dim">가장 오래된 요청 {{ ago(r.oldest) }}</span></li>
           </ul>
-          <Empty v-else :loading="!o" text="Nothing awaiting review." :rows="2" />
+          <Empty v-else :loading="!o" text="검토 대기 작업이 없습니다." :rows="2" />
         </div>
         <h2 style="margin-top:18px">최근 검증</h2>
         <div class="card">
@@ -122,7 +122,7 @@ void fmtNum
               <Status kind="verification" :value="v.status" /><span class="mono">{{ v.taskKey }}</span><b>{{ v.kind }}</b><span class="grow ellipsis dim">{{ v.summary }}</span>
               <Status kind="provenance" :value="v.provenance" /></li>
           </ul>
-          <Empty v-else :loading="!o" text="No verification results yet." :rows="2" />
+          <Empty v-else :loading="!o" text="검증 결과가 없습니다." :rows="2" />
         </div>
         <h2 style="margin-top:18px">최근 완료</h2>
         <div class="card">
@@ -130,9 +130,9 @@ void fmtNum
             <li v-for="t in o.recentCompleted" :key="t.id" style="cursor:pointer" @click="openPanel({ type: 'task', id: t.id })">
               <span class="mono">{{ t.key }}</span><span class="grow ellipsis">{{ t.title }}</span><span class="dim">{{ ago(t.completedAt) }}</span></li>
           </ul>
-          <Empty v-else :loading="!o" text="No completed tasks yet." :rows="3" />
+          <Empty v-else :loading="!o" text="완료된 작업이 없습니다." :rows="3" />
         </div>
-        <h2 style="margin-top:18px">최근 활동 <router-link to="/observability" class="dim" style="text-transform:none;letter-spacing:0">timeline →</router-link></h2>
+        <h2 style="margin-top:18px">최근 활동 <router-link to="/observability" class="dim" style="text-transform:none;letter-spacing:0">타임라인 →</router-link></h2>
         <div class="card">
           <ul v-if="o" class="dp-list" style="padding:4px 10px;font-size:12px">
             <li v-for="e in o.recentEvents.slice(0, 14)" :key="e.seq" style="cursor:pointer" @click="openPanel({ type: 'event', id: String(e.seq), data: e })">

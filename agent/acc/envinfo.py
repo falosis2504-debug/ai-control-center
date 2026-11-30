@@ -3,6 +3,7 @@ import getpass
 import os
 import platform
 import socket
+import sys
 import subprocess
 
 from . import __version__
@@ -61,7 +62,8 @@ def pid_alive(pid):
                 if f.read().rsplit(")", 1)[1].split()[0] in ("Z", "X"):
                     return False
         except FileNotFoundError:
-            return False
+            if sys.platform.startswith("linux"):
+                return False
         except Exception:
             pass
         return True

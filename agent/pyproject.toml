@@ -3,7 +3,7 @@ name = "acc-agent"
 version = "0.1.0"
 description = "AI Control Center local agent: CLI, provider hooks, process wrapper, collector and MCP server"
 requires-python = ">=3.9"
-dependencies = []
+dependencies = ["psutil>=6.0,<8"]
 
 [project.optional-dependencies]
 mcp = ["mcp>=1.2"]

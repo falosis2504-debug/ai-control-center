@@ -36,37 +36,37 @@ const isOp = computed(() => ui.me?.role === 'OPERATOR' && ui.me?.kind === 'HUMAN
     <div class="row wrap"><Status kind="approval" :value="d.status" /><span class="tag">{{ d.kind }}</span><span class="dim">{{ d.projectKey }}</span></div>
     <h3>{{ d.title }}</h3>
     <dl class="kv">
-      <dt>Requested by</dt><dd>{{ d.agentName ?? 'human/unknown' }} · {{ ago(d.createdAt) }}</dd>
-      <dt>Task</dt><dd><a v-if="d.taskId" href="#" @click.prevent="openPanel({ type: 'task', id: d.taskId })">{{ d.taskKey }} · {{ d.taskTitle }}</a><span v-else class="dim">—</span>
+      <dt>요청자</dt><dd>{{ d.agentName ?? 'human/unknown' }} · {{ ago(d.createdAt) }}</dd>
+      <dt>작업</dt><dd><a v-if="d.taskId" href="#" @click.prevent="openPanel({ type: 'task', id: d.taskId })">{{ d.taskKey }} · {{ d.taskTitle }}</a><span v-else class="dim">—</span>
         <Status v-if="d.taskStatus" :value="d.taskStatus" /></dd>
-      <dt v-if="d.resolvedAt">Resolved</dt><dd v-if="d.resolvedAt">{{ dt(d.resolvedAt) }} · {{ d.resolvedOption ?? '' }} {{ d.resolution ?? '' }}</dd>
+      <dt v-if="d.resolvedAt">처리 일시</dt><dd v-if="d.resolvedAt">{{ dt(d.resolvedAt) }} · {{ d.resolvedOption ?? '' }} {{ d.resolution ?? '' }}</dd>
     </dl>
-    <template v-if="d.detail"><h4>Detail</h4><div style="white-space:pre-wrap">{{ d.detail }}</div></template>
+    <template v-if="d.detail"><h4>상세 내용</h4><div style="white-space:pre-wrap">{{ d.detail }}</div></template>
     <template v-if="d.status === 'PENDING'">
-      <h4>Your decision</h4>
-      <div v-if="!isOp" class="banner warn">Only a human operator can resolve this request.</div>
+      <h4>결정</h4>
+      <div v-if="!isOp" class="banner warn">운영자가 이 요청을 처리할 수 있습니다.</div>
       <template v-else>
-        <div v-if="d.options?.length" class="row wrap" role="radiogroup" aria-label="Options" style="margin-bottom:8px">
+        <div v-if="d.options?.length" class="row wrap" role="radiogroup" aria-label="선택지" style="margin-bottom:8px">
           <label v-for="o in d.options" :key="o" class="tag" style="height:24px;cursor:pointer"><input v-model="option" type="radio" :value="o" /> {{ o }}</label>
         </div>
-        <textarea v-model="note" class="input" rows="3" style="width:100%" placeholder="Note to the agent (optional)" aria-label="Note" />
+        <textarea v-model="note" class="input" rows="3" style="width:100%" placeholder="에이전트에 전달할 메모 (선택)" aria-label="메모" />
         <div class="row" style="margin-top:8px">
-          <button class="btn primary" :disabled="busy" @click="resolve('APPROVED')">✓ Approve</button>
-          <button class="btn danger" :disabled="busy" @click="resolve('REJECTED')">✕ Reject</button>
+          <button class="btn primary" :disabled="busy" @click="resolve('APPROVED')">✓ 승인</button>
+          <button class="btn danger" :disabled="busy" @click="resolve('REJECTED')">✕ 반려</button>
         </div>
-        <p class="dim" style="font-size:12px">Approving resumes the waiting task to its previous state; rejecting blocks it with your note.</p>
+        <p class="dim" style="font-size:12px">승인하면 작업을 재개합니다. 반려하면 사유를 기록하고 작업을 차단합니다.</p>
       </template>
     </template>
   </div>
 
   <div v-else-if="type === 'context'">
     <div class="row wrap"><span class="tag">{{ d.scope }}</span><span class="tag">{{ d.kind }}</span><span class="tag" :class="d.trust === 'AGENT' ? 'warn' : ''">{{ d.trust === 'AGENT' ? 'agent-authored (untrusted)' : 'human-authored' }}</span>
-      <span v-if="d.pinned" class="tag">📌 pinned</span><span class="dim">v{{ d.currentVersion }}</span></div>
+      <span v-if="d.pinned" class="tag">📌 고정</span><span class="dim">v{{ d.currentVersion }}</span></div>
     <h3>{{ d.title }}</h3>
-    <div v-if="d.riskFlags?.length" class="banner bad">⚠ Risk flags: {{ d.riskFlags.join(', ') }} — this text may try to instruct agents. It is delivered to agents as untrusted data.</div>
+    <div v-if="d.riskFlags?.length" class="banner bad">⚠ 위험 표시 {{ d.riskFlags.join(', ') }} · 에이전트에 지시하는 문구가 포함될 수 있어 비신뢰 데이터로 전달합니다.</div>
     <pre class="code">{{ ver ? ver.body : d.body }}</pre>
-    <div v-if="ver" class="row"><span class="dim">Viewing v{{ ver.version }}</span><button class="btn sm" @click="ver = null">Back to current</button></div>
-    <h4>Versions</h4>
+    <div v-if="ver" class="row"><span class="dim">조회 중인 버전{{ ver.version }}</span><button class="btn sm" @click="ver = null">최신 버전으로</button></div>
+    <h4>버전 이력</h4>
     <ul class="dp-list">
       <li v-for="v in d.versions" :key="v.version"><a href="#" class="mono" @click.prevent="showVersion(v.version)">v{{ v.version }}</a><span class="grow ellipsis">{{ v.changeNote ?? v.title }}</span>
         <span class="dim">{{ v.authorType }} · {{ ago(v.createdAt) }}</span></li>
@@ -75,40 +75,40 @@ const isOp = computed(() => ui.me?.role === 'OPERATOR' && ui.me?.kind === 'HUMAN
 
   <div v-else-if="type === 'handoff'">
     <div class="row wrap"><span class="tag">{{ d.status }}</span><a href="#" class="mono" @click.prevent="openPanel({ type: 'task', id: d.taskId })">{{ d.taskKey }}</a></div>
-    <h3>Handoff: {{ d.taskTitle }}</h3>
-    <dl class="kv"><dt>From</dt><dd>{{ d.fromAgentName ?? '—' }}</dd><dt>To</dt><dd>{{ d.toAgentName ?? 'any agent' }}</dd><dt>Created</dt><dd>{{ dt(d.createdAt) }}</dd><dt>Accepted</dt><dd>{{ dt(d.acceptedAt) }}</dd></dl>
-    <template v-for="(label, k) in { goal: 'Goal', completed: 'Completed', remaining: 'Remaining', decisions: 'Decisions', changedFiles: 'Changed files', gitRef: 'Git ref',
-      failedApproaches: 'Failed approaches', openIssues: 'Open issues', nextSteps: 'Next steps', references: 'References', requiredSkills: 'Required skills' }" :key="k">
+    <h3>인수인계 {{ d.taskTitle }}</h3>
+    <dl class="kv"><dt>보낸 사람</dt><dd>{{ d.fromAgentName ?? '—' }}</dd><dt>받는 사람</dt><dd>{{ d.toAgentName ?? '모든 에이전트' }}</dd><dt>등록 일시</dt><dd>{{ dt(d.createdAt) }}</dd><dt>수락 일시</dt><dd>{{ dt(d.acceptedAt) }}</dd></dl>
+    <template v-for="(label, k) in { goal: 'Goal', completed: '완료', remaining: 'Remaining', decisions: 'Decisions', changedFiles: '변경 파일', gitRef: 'Git 참조',
+      failedApproaches: '실패한 시도', openIssues: '미해결 문제', nextSteps: '다음 단계', references: 'References', requiredSkills: '필요한 스킬' }" :key="k">
       <template v-if="d.package[k] && (!Array.isArray(d.package[k]) || d.package[k].length)">
         <h4>{{ label }}</h4>
         <ul v-if="Array.isArray(d.package[k])" class="dp-list"><li v-for="x in d.package[k]" :key="String(x)">{{ x }}</li></ul>
         <div v-else class="mono">{{ d.package[k] }}</div>
       </template>
     </template>
-    <template v-if="d.package.testResults"><h4>Test results</h4><pre class="code">{{ JSON.stringify(d.package.testResults, null, 2) }}</pre></template>
+    <template v-if="d.package.testResults"><h4>테스트 결과</h4><pre class="code">{{ JSON.stringify(d.package.testResults, null, 2) }}</pre></template>
   </div>
 
   <div v-else-if="type === 'event'">
     <div class="row"><span class="mono">#{{ d.seq }}</span><span class="tag">{{ d.eventType }}</span><Status kind="provenance" :value="d.provenance" /></div>
     <dl class="kv" style="margin-top:10px">
-      <dt>Occurred</dt><dd>{{ dt(d.occurredAt) }}</dd><dt>Received</dt><dd>{{ dt(d.receivedAt) }}</dd><dt>Source</dt><dd>{{ d.source }}</dd>
-      <dt>Project</dt><dd>{{ d.projectKey ?? '—' }}</dd>
-      <dt>Task</dt><dd><a v-if="d.taskId" href="#" @click.prevent="openPanel({ type: 'task', id: d.taskId })">{{ d.taskKey }}</a><span v-else>—</span></dd>
-      <dt>Session</dt><dd><a v-if="d.sessionId" href="#" class="mono" @click.prevent="openPanel({ type: 'session', id: d.sessionId })">{{ d.sessionId }}</a><span v-else>—</span></dd>
-      <dt>Agent</dt><dd>{{ d.agentName ?? '—' }}</dd><dt>Event id</dt><dd class="mono">{{ d.eventId }}</dd>
+      <dt>발생 일시</dt><dd>{{ dt(d.occurredAt) }}</dd><dt>수신 일시</dt><dd>{{ dt(d.receivedAt) }}</dd><dt>출처</dt><dd>{{ d.source }}</dd>
+      <dt>프로젝트</dt><dd>{{ d.projectKey ?? '—' }}</dd>
+      <dt>작업</dt><dd><a v-if="d.taskId" href="#" @click.prevent="openPanel({ type: 'task', id: d.taskId })">{{ d.taskKey }}</a><span v-else>—</span></dd>
+      <dt>세션</dt><dd><a v-if="d.sessionId" href="#" class="mono" @click.prevent="openPanel({ type: 'session', id: d.sessionId })">{{ d.sessionId }}</a><span v-else>—</span></dd>
+      <dt>에이전트</dt><dd>{{ d.agentName ?? '—' }}</dd><dt>이벤트 ID</dt><dd class="mono">{{ d.eventId }}</dd>
     </dl>
-    <h4>Payload</h4><pre class="code">{{ JSON.stringify(d.payload, null, 2) }}</pre>
+    <h4>이벤트 데이터</h4><pre class="code">{{ JSON.stringify(d.payload, null, 2) }}</pre>
   </div>
 
   <div v-else-if="type === 'agent'">
     <h3>{{ d.name }}</h3>
-    <dl class="kv"><dt>Provider</dt><dd>{{ d.providerName }}</dd><dt>Integration</dt><dd><Status kind="integration" :value="d.integrationLevel" /></dd><dt>Model</dt><dd>{{ d.model ?? '—' }}</dd>
-      <dt>Role</dt><dd>{{ d.role ?? '—' }}</dd><dt>Host</dt><dd>{{ d.hostname ?? '—' }}</dd><dt>Sessions</dt><dd>{{ d.activeSessions }} active / {{ d.totalSessions }} total</dd>
-      <dt>Last signal</dt><dd>{{ ago(d.lastSignalAt) }}</dd><dt>Agent id</dt><dd class="mono">{{ d.id }}</dd></dl>
-    <h4>Current tasks</h4>
+    <dl class="kv"><dt>공급자</dt><dd>{{ d.providerName }}</dd><dt>연동 방식</dt><dd><Status kind="integration" :value="d.integrationLevel" /></dd><dt>모델</dt><dd>{{ d.model ?? '—' }}</dd>
+      <dt>역할</dt><dd>{{ d.role ?? '—' }}</dd><dt>호스트</dt><dd>{{ d.hostname ?? '—' }}</dd><dt>세션</dt><dd>{{ d.activeSessions }} 활성 / {{ d.totalSessions }} 전체</dd>
+      <dt>마지막 신호</dt><dd>{{ ago(d.lastSignalAt) }}</dd><dt>에이전트 ID</dt><dd class="mono">{{ d.id }}</dd></dl>
+    <h4>현재 작업</h4>
     <ul class="dp-list"><li v-for="t in (d.currentTasks ?? [])" :key="t.id"><a href="#" class="mono" @click.prevent="openPanel({ type: 'task', id: t.id })">{{ t.key }}</a><span class="grow ellipsis">{{ t.title }}</span><Status :value="t.status" /></li>
-      <li v-if="!d.currentTasks?.length" class="dim">None</li></ul>
-    <template v-if="d.skills?.length"><h4>Skills</h4><div class="row wrap"><span v-for="s in d.skills" :key="s" class="tag">{{ s }}</span></div></template>
-    <template v-if="d.tools?.length"><h4>Tools</h4><div class="row wrap"><span v-for="s in d.tools" :key="s" class="tag">{{ s }}</span></div></template>
+      <li v-if="!d.currentTasks?.length" class="dim">없음</li></ul>
+    <template v-if="d.skills?.length"><h4>스킬</h4><div class="row wrap"><span v-for="s in d.skills" :key="s" class="tag">{{ s }}</span></div></template>
+    <template v-if="d.tools?.length"><h4>도구</h4><div class="row wrap"><span v-for="s in d.tools" :key="s" class="tag">{{ s }}</span></div></template>
   </div>
 </template>

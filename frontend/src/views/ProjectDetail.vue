@@ -35,13 +35,13 @@ const activeSessions = computed(() => sessions.value?.filter(s => s.status !== '
     <Empty v-else-if="!p" loading :rows="6" />
     <template v-else>
       <div class="page-h">
-        <router-link to="/projects" class="dim">Projects /</router-link>
+        <router-link to="/projects" class="dim">프로젝트 /</router-link>
         <h1>{{ p.key }} · {{ p.name }}</h1><span class="tag">{{ p.status }}</span><span v-if="p.phase" class="tag">{{ p.phase }}</span>
-        <span class="grow" /><button class="btn primary" @click="adding = !adding">+ Task</button>
+        <span class="grow" /><button class="btn primary" @click="adding = !adding">+ 작업</button>
       </div>
       <p v-if="p.goal" class="muted" style="margin:-4px 0 10px">{{ p.goal }}</p>
       <div class="kpis">
-        <div class="kpi"><div class="v">{{ p.taskTotal ? Math.floor(p.taskDone * 100 / p.taskTotal) : 0 }}%</div><div class="l">완료율 ({{ p.taskDone }}/{{ p.taskTotal }} tasks)</div></div>
+        <div class="kpi"><div class="v">{{ p.taskTotal ? Math.floor(p.taskDone * 100 / p.taskTotal) : 0 }}%</div><div class="l">완료율 ({{ p.taskDone }}/{{ p.taskTotal }} 개 작업)</div></div>
         <div class="kpi"><div class="v">{{ p.taskRemaining }}</div><div class="l">잔여 작업</div></div>
         <div class="kpi"><div class="v">{{ p.taskRunning }}</div><div class="l">실행 중</div></div>
         <div class="kpi" :class="{ alert: p.taskBlocked }"><div class="v">{{ p.taskBlocked }}</div><div class="l">차단 · 실패</div></div>
@@ -52,24 +52,24 @@ const activeSessions = computed(() => sessions.value?.filter(s => s.status !== '
       </div>
       <NewTask v-if="adding" :project-id="p.id" @done="adding = false; load()" />
 
-      <section v-if="p.milestones?.length" class="section"><h2>Milestones</h2>
-        <div class="row wrap"><span v-for="m in p.milestones" :key="m.id" class="tag" style="height:24px">{{ m.name }} · {{ m.taskDone }}/{{ m.taskTotal }} <span v-if="m.dueDate" class="dim">&nbsp;due {{ m.dueDate }}</span></span></div></section>
+      <section v-if="p.milestones?.length" class="section"><h2>주요 일정</h2>
+        <div class="row wrap"><span v-for="m in p.milestones" :key="m.id" class="tag" style="height:24px">{{ m.name }} · {{ m.taskDone }}/{{ m.taskTotal }} <span v-if="m.dueDate" class="dim">&nbsp;기한 {{ m.dueDate }}</span></span></div></section>
 
       <section class="section">
-        <h2>Tasks</h2>
+        <h2>작업</h2>
         <div class="tabs" role="tablist">
           <button v-for="t in (['remaining', 'all', 'done'] as const)" :key="t" role="tab" :aria-selected="tab === t" @click="tab = t">{{ { remaining: '잔여', all: '전체', done: '완료' }[t] }}</button>
         </div>
         <TaskTable :rows="shown" />
       </section>
 
-      <section class="section"><h2>Agent · Session · Task mapping</h2><SessionTable :rows="activeSessions" empty="No active sessions in this project." /></section>
+      <section class="section"><h2>에이전트 · 세션 · 작업 연결</h2><SessionTable :rows="activeSessions" empty="이 프로젝트에 활성 세션이 없습니다." /></section>
 
-      <section class="section"><h2>Recent changes</h2>
+      <section class="section"><h2>최근 변경</h2>
         <div class="card"><ul class="dp-list" style="padding:4px 10px;font-size:12px">
           <li v-for="e in events" :key="e.seq" style="cursor:pointer" @click="openPanel({ type: 'event', id: String(e.seq), data: e })">
             <span class="dim num" style="width:62px">{{ ago(e.receivedAt) }}</span><span class="grow">{{ e.eventType }} <span class="dim">{{ e.taskKey ?? '' }} {{ e.agentName ?? '' }}</span></span></li>
-          <li v-if="!events.length" class="dim">No events.</li></ul></div>
+          <li v-if="!events.length" class="dim">이벤트가 없습니다.</li></ul></div>
       </section>
     </template>
   </div>

@@ -36,6 +36,9 @@ def load(k):
 
 
 def save(k, data):
+    if data.get("pid") and "started" not in data:
+        from .discovery import lifetime
+        data["started"] = lifetime(data["pid"])
     data["updatedAt"] = time.time()
     _write(config.state_dir("sessions") / (k + ".json"), data)
     if data.get("pid"):
@@ -46,7 +49,8 @@ def remove(k):
     data = load(k)
     (config.state_dir("sessions") / (k + ".json")).unlink(missing_ok=True)
     if data and data.get("pid"):
-        (config.state_dir("by-pid") / ("%s.json" % data["pid"])).unlink(missing_ok=True)
+        if (by_pid(data["pid"]) or {}).get("key") == k:
+            (config.state_dir("by-pid") / ("%s.json" % data["pid"])).unlink(missing_ok=True)
 
 
 def all_sessions():

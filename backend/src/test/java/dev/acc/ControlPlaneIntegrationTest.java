@@ -226,6 +226,17 @@ class ControlPlaneIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void listQueriesWorkWithAndWithoutFilters() {
+        task("listing");
+        assertThat(tasks.list(Map.of())).isNotEmpty();
+        assertThat(tasks.list(Map.of("projectId", projectKey, "remaining", "true", "status", "READY", "q", "list"))).hasSize(1);
+        assertThat(tasks.available(projectId, agentA, 10)).isNotEmpty();
+        assertThat(tasks.nextUp(5)).isNotNull();
+        assertThat(agents.listSessions(null, null, true, 10)).isNotEmpty();
+        assertThat(agents.listAgents()).isNotEmpty();
+    }
+
+    @Test
     void optimisticLockingOnProjects() {
         projects.update(projectId, in("version", 0, "phase", "beta"));
         assertThat(code(() -> projects.update(projectId, in("version", 0, "phase", "gamma")))).isEqualTo("VERSION_CONFLICT");

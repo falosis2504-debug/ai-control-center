@@ -70,7 +70,7 @@ public class TaskService {
             p.put("sid", f.get("sessionId"));
         }
         if (f.get("q") != null) { sql.append(" AND (t.title ILIKE :q OR t.key ILIKE :q)"); p.put("q", "%" + f.get("q") + "%"); }
-        sql.append("""
+        sql.append(" ").append("""
                  ORDER BY CASE t.status WHEN 'RUNNING' THEN 0 WHEN 'WAITING_APPROVAL' THEN 1 WHEN 'WAITING_INPUT' THEN 1
                    WHEN 'BLOCKED' THEN 2 WHEN 'FAILED' THEN 2 WHEN 'REVIEW' THEN 3 WHEN 'ASSIGNED' THEN 4 WHEN 'READY' THEN 5
                    WHEN 'BACKLOG' THEN 6 ELSE 9 END, t.priority, t.updated_at DESC LIMIT :lim""");

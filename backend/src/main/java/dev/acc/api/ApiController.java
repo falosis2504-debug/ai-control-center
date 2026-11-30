@@ -238,6 +238,9 @@ public class ApiController {
         return approvals.list(status, projectId == null ? null : projects.resolveId(projectId));
     }
 
+    @GetMapping("/approvals/{id}")
+    public Object approval(@PathVariable String id) { return approvals.get(id); }
+
     @PostMapping("/approvals/{id}/resolve")
     public Object resolve(@PathVariable String id, @RequestBody JsonNode b) { return approvals.resolve(id, In.of(b)); }
 

@@ -50,7 +50,7 @@ public class ConflictService {
     public List<Map<String, Object>> list(String projectId, String status) {
         return db.list("""
                 SELECT c.*, p.key AS project_key FROM conflict c JOIN project p ON p.id = c.project_id
-                WHERE (?::text IS NULL OR c.project_id = ?) AND (?::text IS NULL OR c.status = ?)
+                WHERE (?::text IS NULL OR c.project_id = ?) AND (?::text IS NULL OR c.status = ?) AND """ + Auth.scope("c.project_id") + """
                 ORDER BY c.created_at DESC LIMIT 300""", projectId, projectId, status, status);
     }
 
@@ -58,6 +58,7 @@ public class ConflictService {
     public Map<String, Object> resolve(String id, String status) {
         var me = Auth.requireWrite();
         var c = db.require("Conflict", "SELECT * FROM conflict WHERE id = ?", id);
+        Auth.checkProject((String) c.get("projectId"));
         db.update("UPDATE conflict SET status = ?, resolved_at = now(), resolved_by = ? WHERE id = ?", status, me.id(), id);
         events.record("conflict.resolved", (String) c.get("projectId"), null, null, null, Map.of("conflictId", id, "status", status));
         return db.one("SELECT * FROM conflict WHERE id = ?", id).orElseThrow();
@@ -97,6 +98,7 @@ public class ConflictService {
     @Transactional
     public Map<String, Object> release(String projectId, In in) {
         Auth.requireWrite();
+        Auth.checkProject(projectId);
         String agentId = in.req("agentId");
         List<String> ids = in.strings("reservationIds");
         int n;
@@ -117,12 +119,13 @@ public class ConflictService {
         return db.list("""
                 SELECT r.*, a.name AS holder_name, t.key AS task_key FROM file_reservation r
                 JOIN agent_instance a ON a.id = r.holder_agent_id LEFT JOIN task t ON t.id = r.task_id
-                WHERE (?::text IS NULL OR r.project_id = ?) AND r.released_at IS NULL AND r.expires_at > now()
+                WHERE (?::text IS NULL OR r.project_id = ?) AND r.released_at IS NULL AND r.expires_at > now() AND """ + Auth.scope("r.project_id") + """
                 ORDER BY r.created_at DESC""", projectId, projectId);
     }
 
     /** Read-only pre-check (used by PreToolUse hooks before an edit). */
     public Map<String, Object> check(String projectId, String agentId, List<String> rawPaths) {
+        Auth.checkProject(projectId);
         List<Map<String, Object>> found = new ArrayList<>();
         for (String raw : rawPaths) {
             String p = normalize(projectId, raw);

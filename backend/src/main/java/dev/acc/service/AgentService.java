@@ -94,18 +94,21 @@ public class AgentService {
     }
 
     public List<Map<String, Object>> listAgents() {
-        return db.list("""
-                SELECT a.*, pr.name AS provider_name, pr.integration_level, h.hostname,
-                  (SELECT count(*) FROM agent_session s WHERE s.agent_id = a.id AND s.status <> 'ENDED') AS active_sessions,
-                  (SELECT count(*) FROM agent_session s WHERE s.agent_id = a.id) AS total_sessions,
-                  (SELECT max(coalesce(s.last_heartbeat_at, s.last_activity_at)) FROM agent_session s WHERE s.agent_id = a.id) AS last_signal_at,
-                  (SELECT json_agg(json_build_object('id', t.id, 'key', t.key, 'title', t.title, 'status', t.status))
-                     FROM task t WHERE t.assignee_type = 'AGENT' AND t.assignee_id = a.id AND t.status NOT IN ('DONE','CANCELLED','FAILED')) AS current_tasks,
-                  (SELECT coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens),0) FROM token_usage u WHERE u.agent_id = a.id) AS tokens_total,
-                  (SELECT sum(cost_usd) FROM token_usage u WHERE u.agent_id = a.id) AS cost_usd
-                FROM agent_instance a JOIN ai_provider pr ON pr.id = a.provider_id
-                LEFT JOIN host_instance h ON h.id = a.host_id
-                ORDER BY active_sessions DESC, a.updated_at DESC""");
+        // every aggregate is restricted to the caller's visible projects
+        String ss = Auth.scope("s.project_id"), ts = Auth.scope("t.project_id"), us = Auth.scope("u.project_id");
+        String visible = Auth.unrestricted() ? "TRUE"
+                : "EXISTS (SELECT 1 FROM agent_session vs WHERE vs.agent_id = a.id AND " + Auth.scope("vs.project_id") + ")";
+        return db.list(
+                "SELECT a.*, pr.name AS provider_name, pr.integration_level, h.hostname," +
+                " (SELECT count(*) FROM agent_session s WHERE s.agent_id = a.id AND s.status <> 'ENDED' AND " + ss + ") AS active_sessions," +
+                " (SELECT count(*) FROM agent_session s WHERE s.agent_id = a.id AND " + ss + ") AS total_sessions," +
+                " (SELECT max(coalesce(s.last_heartbeat_at, s.last_activity_at)) FROM agent_session s WHERE s.agent_id = a.id AND " + ss + ") AS last_signal_at," +
+                " (SELECT json_agg(json_build_object('id', t.id, 'key', t.key, 'title', t.title, 'status', t.status)) FROM task t" +
+                "    WHERE t.assignee_type = 'AGENT' AND t.assignee_id = a.id AND t.status NOT IN ('DONE','CANCELLED','FAILED') AND " + ts + ") AS current_tasks," +
+                " (SELECT coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens),0) FROM token_usage u WHERE u.agent_id = a.id AND " + us + ") AS tokens_total," +
+                " (SELECT sum(cost_usd) FROM token_usage u WHERE u.agent_id = a.id AND " + us + ") AS cost_usd" +
+                " FROM agent_instance a JOIN ai_provider pr ON pr.id = a.provider_id LEFT JOIN host_instance h ON h.id = a.host_id" +
+                " WHERE " + visible + " ORDER BY active_sessions DESC, a.updated_at DESC");
     }
 
     public String requireAgent(String agentId) {
@@ -123,6 +126,7 @@ public class AgentService {
         Map<String, Object> agent = db.require("Agent", "SELECT * FROM agent_instance WHERE id = ?", agentId);
         String provider = (String) agent.get("providerId");
         String projectId = projects.resolveFrom(in).orElse(null);
+        if (projectId == null && Auth.current().projectScope() != null) projectId = Auth.current().projectScope();
         Auth.checkProject(projectId);
         String psid = in.str("providerSessionId");
         Instant at = ts(in);
@@ -176,7 +180,9 @@ public class AgentService {
 
     public Map<String, Object> requireSession(String sessionId) {
         if (sessionId == null) throw ApiException.bad("'sessionId' is required");
-        return db.require("Session", "SELECT * FROM agent_session WHERE id = ?", sessionId);
+        Map<String, Object> s = db.require("Session", "SELECT * FROM agent_session WHERE id = ?", sessionId);
+        Auth.checkProject((String) s.get("projectId"));
+        return s;
     }
 
     /** Heartbeat: monotonic (older beats never move time backwards), renews this session's leases. Not logged as an event. */
@@ -260,7 +266,7 @@ public class AgentService {
     }
 
     public List<Map<String, Object>> listSessions(String projectId, String agentId, boolean activeOnly, int limit) {
-        StringBuilder sql = new StringBuilder(SESSION_SELECT).append(" WHERE 1=1");
+        StringBuilder sql = new StringBuilder(SESSION_SELECT).append(" WHERE ").append(Auth.scope("s.project_id"));
         Map<String, Object> p = new LinkedHashMap<>();
         if (projectId != null) { sql.append(" AND s.project_id = :pid"); p.put("pid", projectId); }
         if (agentId != null) { sql.append(" AND s.agent_id = :aid"); p.put("aid", agentId); }
@@ -272,6 +278,7 @@ public class AgentService {
 
     public Map<String, Object> getSession(String id) {
         Map<String, Object> s = db.one(SESSION_SELECT + " WHERE s.id = ?", id).orElseThrow(() -> ApiException.notFound("Session", id));
+        Auth.checkProject((String) s.get("projectId"));
         s.put("logs", db.list("SELECT * FROM execution_log WHERE session_id = ? ORDER BY id DESC LIMIT 200", id));
         s.put("skills", db.list("SELECT * FROM skill_execution WHERE session_id = ? ORDER BY created_at DESC", id));
         s.put("files", db.list("SELECT * FROM file_activity WHERE session_id = ? ORDER BY last_touched_at DESC LIMIT 100", id));

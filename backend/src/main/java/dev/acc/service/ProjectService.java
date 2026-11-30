@@ -41,11 +41,12 @@ public class ProjectService {
     }
 
     public List<Map<String, Object>> list() {
-        return db.list(STATS + " ORDER BY p.status, p.updated_at DESC");
+        return db.list(STATS + " WHERE " + Auth.scope("p.id") + " ORDER BY p.status, p.updated_at DESC");
     }
 
     public Map<String, Object> get(String idOrKey) {
         String id = resolveId(idOrKey);
+        Auth.checkProject(id);
         Map<String, Object> p = db.one(STATS + " WHERE p.id = ?", id).orElseThrow();
         p.put("milestones", db.list("""
                 SELECT m.*, (SELECT count(*) FROM task t WHERE t.milestone_id = m.id AND t.status <> 'CANCELLED') AS task_total,
@@ -126,6 +127,28 @@ public class ProjectService {
                 mid, id, in.req("name"), in.str("dueDate"), in.integer("sortOrder", 0));
         events.record("milestone.created", id, null, null, null, Map.of("milestoneId", mid, "name", in.str("name")));
         return db.one("SELECT * FROM project_milestone WHERE id = ?", mid).orElseThrow();
+    }
+
+    /** Project membership: non-operator principals with memberships only see those projects. */
+    @Transactional
+    public List<Map<String, Object>> setMember(String idOrKey, String principalId, String role, boolean add) {
+        Auth.requireOperator();
+        String id = resolveId(idOrKey);
+        db.require("Principal", "SELECT id FROM principal WHERE id = ?", principalId);
+        if (add) db.update("""
+                INSERT INTO project_member(project_id, principal_id, role) VALUES (?,?,?)
+                ON CONFLICT (project_id, principal_id) DO UPDATE SET role = EXCLUDED.role""", id, principalId, role == null ? "MEMBER" : role);
+        else db.update("DELETE FROM project_member WHERE project_id = ? AND principal_id = ?", id, principalId);
+        events.record("project.member." + (add ? "added" : "removed"), id, null, null, null, Map.of("principalId", principalId));
+        return members(id);
+    }
+
+    public List<Map<String, Object>> members(String idOrKey) {
+        String id = resolveId(idOrKey);
+        Auth.checkProject(id);
+        return db.list("""
+                SELECT m.project_id, m.role AS member_role, p.id, p.name, p.kind, p.role, p.status, p.status_updated_at
+                FROM project_member m JOIN principal p ON p.id = m.principal_id WHERE m.project_id = ? ORDER BY p.name""", id);
     }
 
     public void touch(String projectId) {

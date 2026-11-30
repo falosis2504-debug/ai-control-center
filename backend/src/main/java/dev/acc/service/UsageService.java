@@ -37,6 +37,7 @@ public class UsageService {
             BigDecimal cost = r.has("costUsd") ? new BigDecimal(r.str("costUsd")) : price(model, it, ot, cr, cw);
             String sessionId = r.str("sessionId", in.str("sessionId"));
             Map<String, Object> s = sessionId == null ? Map.of() : db.one("SELECT project_id, agent_id, provider_id FROM agent_session WHERE id = ?", sessionId).orElse(Map.of());
+            Auth.checkProject(r.str("projectId", (String) s.get("projectId")));
             int n = db.update("""
                     INSERT INTO token_usage(project_id, session_id, agent_id, task_id, provider_id, model, input_tokens, output_tokens,
                       cache_read_tokens, cache_write_tokens, cost_usd, provenance, source_ref)
@@ -64,7 +65,7 @@ public class UsageService {
 
     public Map<String, Object> summary(String projectId, int days) {
         Map<String, Object> out = new LinkedHashMap<>();
-        String where = " WHERE recorded_at > now() - make_interval(days => ?) AND (?::text IS NULL OR u.project_id = ?)";
+        String where = " WHERE recorded_at > now() - make_interval(days => ?) AND (?::text IS NULL OR u.project_id = ?) AND " + Auth.scope("u.project_id");
         out.put("totals", db.one("""
                 SELECT coalesce(sum(input_tokens),0) AS input_tokens, coalesce(sum(output_tokens),0) AS output_tokens,
                   coalesce(sum(cache_read_tokens),0) AS cache_read_tokens, coalesce(sum(cache_write_tokens),0) AS cache_write_tokens,
@@ -105,6 +106,7 @@ public class UsageService {
         String sessionId = in.str("sessionId");
         String projectId = in.str("projectId");
         if (projectId == null && sessionId != null) projectId = db.scalar(String.class, "SELECT project_id FROM agent_session WHERE id = ?", sessionId);
+        if (!Auth.unrestricted()) Auth.checkProject(projectId);
         String taskId = resolveTask(in.str("taskId"));
         if (projectId == null && taskId != null) projectId = db.scalar(String.class, "SELECT project_id FROM task WHERE id = ?", taskId);
         String id = Ids.next("skx");
@@ -137,6 +139,7 @@ public class UsageService {
     public List<Map<String, Object>> skillExecutions(String projectId) {
         return db.list("""
                 SELECT e.*, t.key AS task_key FROM skill_execution e LEFT JOIN task t ON t.id = e.task_id
-                WHERE (?::text IS NULL OR e.project_id = ?) ORDER BY e.created_at DESC LIMIT 300""", projectId, projectId);
+                WHERE (?::text IS NULL OR e.project_id = ?) AND """ + Auth.scope("e.project_id") + """
+                ORDER BY e.created_at DESC LIMIT 300""", projectId, projectId);
     }
 }

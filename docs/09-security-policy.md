@@ -4,7 +4,7 @@
 |---|---|---|
 | Secret 평문 저장·로그 금지 | ✅ | 토큰은 SHA-256 해시만 저장, 발급 시 1회 표시. 부트스트랩 토큰은 로그가 아닌 0600 파일. `SecretMasker`가 이벤트 payload·실행 로그·공유 컨텍스트·승인 상세·ADR 저장 전 마스킹(Anthropic/OpenAI/GitHub/AWS/Google/Slack 키, JWT, PEM, `password=`, Bearer) |
 | 인증·역할 기반 권한 | ✅ | OPERATOR(사람만) / AGENT / VIEWER, 서버측 강제 ([05](05-api-specification.md#인증권한)) |
-| 프로젝트별 접근 분리 | ✅ | 토큰 `project_scope` |
+| 프로젝트별 접근 분리 | ✅ (2026-11-30 수정) | 서버측 가시 프로젝트 집합(토큰 범위 → 비운영자 멤버십 → 무범위 레거시) 을 모든 조회·검색·단건·변경·SSE에 적용. 이전 버전은 쓰기만 검사하던 결함이 있었음([15](15-gap-analysis.md)) |
 | Agent 최소 권한 | ✅ | 에이전트는 AGENT 토큰(승인·설정·토큰 불가). 이 프로젝트 개발도 별도 AGENT 토큰으로 수행(dogfooding) |
 | 사용자 승인 필요 작업 분리 | ✅ | 승인은 HUMAN+OPERATOR만, REVIEW 완료는 사람만, `approval.resolved` 이벤트 위조 불가(`NOT_INGESTIBLE`) |
 | 민감정보 마스킹 | ✅ | 위 Masker + Hook은 프롬프트 본문·파일 내용·도구 출력을 전송하지 않음 |

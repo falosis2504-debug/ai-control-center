@@ -92,6 +92,7 @@ public class ApprovalService {
     public Map<String, Object> cancel(String id) {
         Principal me = Auth.requireWrite();
         Map<String, Object> a = db.require("Approval", "SELECT * FROM approval_request WHERE id = ?", id);
+        Auth.checkProject((String) a.get("projectId"));
         if (!"PENDING".equals(a.get("status"))) return get(id);
         db.update("UPDATE approval_request SET status = 'CANCELLED', resolved_by = ?, resolved_at = now() WHERE id = ?", me.id(), id);
         events.record("approval.resolved", (String) a.get("projectId"), (String) a.get("agentId"), null, (String) a.get("taskId"),
@@ -102,10 +103,12 @@ public class ApprovalService {
     private static String optional(String note) { return note == null ? "" : " - " + note; }
 
     public Map<String, Object> get(String id) {
-        return db.one("""
+        Map<String, Object> a = db.one("""
                 SELECT a.*, t.key AS task_key, t.title AS task_title, t.status AS task_status, p.key AS project_key, ag.name AS agent_name
                 FROM approval_request a JOIN project p ON p.id = a.project_id LEFT JOIN task t ON t.id = a.task_id
                 LEFT JOIN agent_instance ag ON ag.id = a.agent_id WHERE a.id = ?""", id).orElseThrow(() -> ApiException.notFound("Approval", id));
+        Auth.checkProject((String) a.get("projectId"));
+        return a;
     }
 
     public List<Map<String, Object>> list(String status, String projectId) {
@@ -113,7 +116,7 @@ public class ApprovalService {
                 SELECT a.*, t.key AS task_key, t.title AS task_title, t.status AS task_status, p.key AS project_key, ag.name AS agent_name
                 FROM approval_request a JOIN project p ON p.id = a.project_id LEFT JOIN task t ON t.id = a.task_id
                 LEFT JOIN agent_instance ag ON ag.id = a.agent_id
-                WHERE (?::text IS NULL OR a.status = ?) AND (?::text IS NULL OR a.project_id = ?)
+                WHERE (?::text IS NULL OR a.status = ?) AND (?::text IS NULL OR a.project_id = ?) AND """ + Auth.scope("a.project_id") + """
                 ORDER BY (a.status = 'PENDING') DESC, a.created_at DESC LIMIT 300""", status, status, projectId, projectId);
     }
 }

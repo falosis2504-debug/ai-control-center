@@ -53,7 +53,7 @@ public class TaskService {
 
     // ------------------------------------------------------------------ reads
     public List<Map<String, Object>> list(Map<String, String> f) {
-        StringBuilder sql = new StringBuilder(TASK_SELECT).append(" WHERE 1=1");
+        StringBuilder sql = new StringBuilder(TASK_SELECT).append(" WHERE ").append(Auth.scope("t.project_id"));
         Map<String, Object> p = new HashMap<>();
         if (f.get("projectId") != null) { sql.append(" AND t.project_id = :pid"); p.put("pid", projects.resolveId(f.get("projectId"))); }
         if (f.get("status") != null) { sql.append(" AND t.status IN (:st)"); p.put("st", List.of(f.get("status").split(","))); }
@@ -83,6 +83,7 @@ public class TaskService {
     public Map<String, Object> get(String idOrKey) {
         String id = resolveId(idOrKey);
         Map<String, Object> t = db.one(TASK_SELECT + " WHERE t.id = ?", id).orElseThrow();
+        Auth.checkProject((String) t.get("projectId"));
         decorate(t);
         t.put("checklist", db.list("SELECT * FROM task_checklist WHERE task_id = ? ORDER BY sort_order, id", id));
         t.put("dependencies", db.list("""
@@ -131,7 +132,9 @@ public class TaskService {
     }
 
     private Map<String, Object> lock(String id) {
-        return db.one("SELECT * FROM task WHERE id = ? FOR UPDATE", id).orElseThrow(() -> ApiException.notFound("Task", id));
+        Map<String, Object> t = db.one("SELECT * FROM task WHERE id = ? FOR UPDATE", id).orElseThrow(() -> ApiException.notFound("Task", id));
+        Auth.checkProject((String) t.get("projectId"));   // every mutation path goes through here
+        return t;
     }
 
     // ------------------------------------------------------------------ create / edit
@@ -323,7 +326,7 @@ public class TaskService {
     public List<Map<String, Object>> dependencyGraph(String projectId) {
         return db.list("""
                 SELECT d.task_id AS from_id, d.depends_on_task_id AS to_id FROM task_dependency d
-                JOIN task t ON t.id = d.task_id WHERE (?::text IS NULL OR t.project_id = ?)""", projectId, projectId);
+                JOIN task t ON t.id = d.task_id WHERE (?::text IS NULL OR t.project_id = ?) AND """ + Auth.scope("t.project_id"), projectId, projectId);
     }
 
     private void touchTask(String id, String type, Object payload) {
@@ -585,6 +588,7 @@ public class TaskService {
     // ------------------------------------------------------------------ agent queries
     /** Claimable now: open, unassigned-or-mine, no valid foreign lease, all dependencies DONE. */
     public List<Map<String, Object>> available(String projectId, String agentId, int limit) {
+        Auth.checkProject(projectId);
         return db.list(TASK_SELECT + """
                  WHERE t.project_id = ? AND t.status IN ('BACKLOG','READY','ASSIGNED','FAILED')
                    AND (t.assignee_type = 'NONE' OR (t.assignee_type = 'AGENT' AND t.assignee_id = ?)
@@ -599,7 +603,7 @@ public class TaskService {
     public List<Map<String, Object>> nextUp(int limit) {
         return db.list(TASK_SELECT + """
                  WHERE t.status IN ('READY','ASSIGNED') AND NOT EXISTS (SELECT 1 FROM task_dependency d JOIN task dt ON dt.id = d.depends_on_task_id
-                   WHERE d.task_id = t.id AND dt.status <> 'DONE') AND p.status = 'ACTIVE'
+                   WHERE d.task_id = t.id AND dt.status <> 'DONE') AND p.status = 'ACTIVE' AND """ + Auth.scope("t.project_id") + """
                  ORDER BY t.priority, t.created_at LIMIT ?""", limit).stream().peek(TaskService::decorate).toList();
     }
 

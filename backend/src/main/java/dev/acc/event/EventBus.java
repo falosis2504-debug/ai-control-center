@@ -9,6 +9,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.Set;
 
 /**
  * In-process SSE fan-out. Messages are invalidation hints ({seq, eventType, ids}); clients refetch what they show.
@@ -18,43 +19,54 @@ import java.util.concurrent.CopyOnWriteArrayList;
 @Component
 public class EventBus {
     private static final Logger log = LoggerFactory.getLogger(EventBus.class);
-    private final CopyOnWriteArrayList<SseEmitter> emitters = new CopyOnWriteArrayList<>();
+    /** A subscriber and its project visibility (null = all). Fan-out never crosses project scope. */
+    record Sub(SseEmitter em, Set<String> projects) {
+        boolean sees(Object projectId) { return projects == null || (projectId != null && projects.contains(projectId)); }
+    }
 
-    public SseEmitter subscribe() {
+    private final CopyOnWriteArrayList<Sub> subs = new CopyOnWriteArrayList<>();
+
+    public SseEmitter subscribe(Set<String> projects) {
         SseEmitter em = new SseEmitter(0L);
-        emitters.add(em);
-        em.onCompletion(() -> emitters.remove(em));
-        em.onTimeout(() -> emitters.remove(em));
-        em.onError(t -> emitters.remove(em));
+        Sub sub = new Sub(em, projects);
+        subs.add(sub);
+        Runnable remove = () -> subs.remove(sub);
+        em.onCompletion(remove);
+        em.onTimeout(remove);
+        em.onError(t -> remove.run());
         try {
             em.send(SseEmitter.event().name("hello").data(Map.of("ok", true)).reconnectTime(3000));
         } catch (IOException e) {
-            emitters.remove(em);
+            remove.run();
         }
         return em;
     }
 
     public void publish(Map<String, Object> msg) {
-        for (SseEmitter em : emitters) {
+        for (Sub s : subs) {
+            if (!s.sees(msg.get("projectId"))) continue;
             try {
-                em.send(SseEmitter.event().id(String.valueOf(msg.get("seq"))).name("change").data(msg));
+                s.em().send(SseEmitter.event().id(String.valueOf(msg.get("seq"))).name("change").data(msg));
             } catch (Exception e) {
-                emitters.remove(em);
+                subs.remove(s);
             }
         }
     }
+
+    /** For tests: which subscribers would receive a message for this project. */
+    int recipients(Object projectId) { return (int) subs.stream().filter(s -> s.sees(projectId)).count(); }
 
     /** Keep-alive so proxies don't cut idle streams and clients can detect staleness. */
     @Scheduled(fixedDelay = 15000)
     public void ping() {
-        for (SseEmitter em : emitters) {
+        for (Sub s : subs) {
             try {
-                em.send(SseEmitter.event().name("ping").data(Map.of("t", System.currentTimeMillis())));
+                s.em().send(SseEmitter.event().name("ping").data(Map.of("t", System.currentTimeMillis())));
             } catch (Exception e) {
-                emitters.remove(em);
+                subs.remove(s);
             }
         }
     }
 
-    public int subscribers() { return emitters.size(); }
+    public int subscribers() { return subs.size(); }
 }

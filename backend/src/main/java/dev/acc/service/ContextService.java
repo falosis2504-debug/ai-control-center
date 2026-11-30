@@ -100,11 +100,13 @@ public class ContextService {
 
     public Map<String, Object> get(String id) {
         Map<String, Object> c = db.require("Context", "SELECT * FROM shared_context WHERE id = ?", id);
+        if (!"GLOBAL".equals(c.get("scope"))) Auth.checkProject((String) c.get("projectId"));
         c.put("versions", db.list("SELECT version, title, author_type, author_id, change_note, created_at FROM context_version WHERE context_id = ? ORDER BY version DESC", id));
         return c;
     }
 
     public Map<String, Object> version(String id, int v) {
+        get(id);   // visibility check
         return db.one("SELECT * FROM context_version WHERE context_id = ? AND version = ?", id, v)
                 .orElseThrow(() -> ApiException.notFound("Context version", id + "@" + v));
     }
@@ -117,7 +119,7 @@ public class ContextService {
                 "AND (CAST(:pid AS text) IS NULL OR c.project_id = :pid OR c.scope = 'GLOBAL') " +
                 "AND (CAST(:tid AS text) IS NULL OR c.task_id = :tid) AND (CAST(:scope AS text) IS NULL OR c.scope = :scope) " +
                 "AND (CAST(:kind AS text) IS NULL OR c.kind = :kind) AND (CAST(:q AS text) IS NULL OR c.title ILIKE :ql OR c.body ILIKE :ql) " +
-                "AND (CAST(:since AS timestamptz) IS NULL OR c.updated_at > :since) ORDER BY c.pinned DESC, c.updated_at DESC LIMIT 300",
+                "AND (CAST(:since AS timestamptz) IS NULL OR c.updated_at > :since) AND (c.scope = 'GLOBAL' OR " + Auth.scope("c.project_id") + ") ORDER BY c.pinned DESC, c.updated_at DESC LIMIT 300",
                 mapOf("pid", projectId, "tid", taskId, "scope", scope, "kind", kind, "q", q, "ql", q == null ? null : "%" + q + "%",
                         "since", since == null ? null : java.sql.Timestamp.from(since)));
     }
@@ -159,7 +161,8 @@ public class ContextService {
     public List<Map<String, Object>> decisions(String projectId) {
         return db.list("""
                 SELECT d.*, p.key AS project_key, t.key AS task_key FROM decision_record d JOIN project p ON p.id = d.project_id
-                LEFT JOIN task t ON t.id = d.task_id WHERE (?::text IS NULL OR d.project_id = ?) ORDER BY d.created_at DESC""", projectId, projectId);
+                LEFT JOIN task t ON t.id = d.task_id WHERE (?::text IS NULL OR d.project_id = ?) AND """ + Auth.scope("d.project_id") + """
+                ORDER BY d.created_at DESC""", projectId, projectId);
     }
 
     // ------------------------------------------------------------------ artifacts
@@ -182,7 +185,8 @@ public class ContextService {
     public List<Map<String, Object>> artifacts(String projectId) {
         return db.list("""
                 SELECT a.*, p.key AS project_key, t.key AS task_key FROM artifact a JOIN project p ON p.id = a.project_id
-                LEFT JOIN task t ON t.id = a.task_id WHERE (?::text IS NULL OR a.project_id = ?) ORDER BY a.created_at DESC LIMIT 300""", projectId, projectId);
+                LEFT JOIN task t ON t.id = a.task_id WHERE (?::text IS NULL OR a.project_id = ?) AND """ + Auth.scope("a.project_id") + """
+                ORDER BY a.created_at DESC LIMIT 300""", projectId, projectId);
     }
 
     // ------------------------------------------------------------------ handoff
@@ -256,10 +260,12 @@ public class ContextService {
     }
 
     public Map<String, Object> getHandoff(String id) {
-        return db.one("""
+        Map<String, Object> h = db.one("""
                 SELECT h.*, t.key AS task_key, t.title AS task_title, fa.name AS from_agent_name, ta.name AS to_agent_name
                 FROM handoff h JOIN task t ON t.id = h.task_id LEFT JOIN agent_instance fa ON fa.id = h.from_agent_id
                 LEFT JOIN agent_instance ta ON ta.id = h.to_agent_id WHERE h.id = ?""", id).orElseThrow(() -> ApiException.notFound("Handoff", id));
+        Auth.checkProject((String) h.get("projectId"));
+        return h;
     }
 
     public List<Map<String, Object>> handoffs(String projectId, String status) {
@@ -267,7 +273,8 @@ public class ContextService {
                 SELECT h.*, t.key AS task_key, t.title AS task_title, p.key AS project_key, fa.name AS from_agent_name, ta.name AS to_agent_name
                 FROM handoff h JOIN task t ON t.id = h.task_id JOIN project p ON p.id = h.project_id
                 LEFT JOIN agent_instance fa ON fa.id = h.from_agent_id LEFT JOIN agent_instance ta ON ta.id = h.to_agent_id
-                WHERE (?::text IS NULL OR h.project_id = ?) AND (?::text IS NULL OR h.status = ?) ORDER BY h.created_at DESC""",
+                WHERE (?::text IS NULL OR h.project_id = ?) AND (?::text IS NULL OR h.status = ?) AND """ + Auth.scope("h.project_id") + """
+                ORDER BY h.created_at DESC""",
                 projectId, projectId, status, status);
     }
 

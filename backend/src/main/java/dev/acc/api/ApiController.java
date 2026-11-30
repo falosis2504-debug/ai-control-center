@@ -53,7 +53,7 @@ public class ApiController {
     public Object me() { return Auth.current(); }
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream() { return bus.subscribe(); }
+    public SseEmitter stream() { return bus.subscribe(Auth.current().projects()); }
 
     @GetMapping("/overview")
     public Object overview() { return overview.overview(); }
@@ -103,6 +103,24 @@ public class ApiController {
 
     @PostMapping("/projects/{id}/milestones")
     public Object milestone(@PathVariable String id, @RequestBody JsonNode b) { return projects.addMilestone(id, In.of(b)); }
+
+    @GetMapping("/projects/{id}/members")
+    public Object members(@PathVariable String id) { return projects.members(id); }
+
+    @PostMapping("/projects/{id}/members")
+    public Object addMember(@PathVariable String id, @RequestBody JsonNode b) {
+        In in = In.of(b);
+        Object r = projects.setMember(id, in.req("principalId"), in.str("role"), true);
+        tokens.invalidateCache();
+        return r;
+    }
+
+    @DeleteMapping("/projects/{id}/members/{principalId}")
+    public Object removeMember(@PathVariable String id, @PathVariable String principalId) {
+        Object r = projects.setMember(id, principalId, null, false);
+        tokens.invalidateCache();
+        return r;
+    }
 
     @GetMapping("/projects/{id}/context-bundle")
     public Object bundle(@PathVariable String id, @RequestParam(required = false) String taskId,
@@ -285,7 +303,8 @@ public class ApiController {
                 SELECT l.*, s.provider_id, a.name AS agent_name, p.key AS project_key FROM execution_log l
                 LEFT JOIN agent_session s ON s.id = l.session_id LEFT JOIN agent_instance a ON a.id = s.agent_id
                 LEFT JOIN project p ON p.id = s.project_id
-                WHERE (?::text IS NULL OR l.session_id = ?) AND (?::text IS NULL OR l.level = ?) ORDER BY l.id DESC LIMIT ?""",
+                WHERE (?::text IS NULL OR l.session_id = ?) AND (?::text IS NULL OR l.level = ?) AND """ + Auth.scope("s.project_id") + """
+                ORDER BY l.id DESC LIMIT ?""",
                 sessionId, sessionId, level, level, Math.min(limit, 2000));
     }
 

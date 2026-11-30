@@ -56,8 +56,16 @@ public class TokenService {
                 WHERE t.token_hash = ? AND t.revoked_at IS NULL""", h)
                 .map(r -> {
                     db.update("UPDATE api_token SET last_used_at = now() WHERE id = ?", r.get("tokenId"));
-                    return new Principal((String) r.get("id"), (String) r.get("kind"), (String) r.get("name"),
-                            (String) r.get("role"), (String) r.get("projectScope"));
+                    String scope = (String) r.get("projectScope");
+                    String role = (String) r.get("role");
+                    java.util.Set<String> projects = null;
+                    if (scope != null) projects = java.util.Set.of(scope);
+                    else if (!"OPERATOR".equals(role)) {
+                        // non-operators with explicit memberships only see those projects
+                        var ms = db.list("SELECT project_id FROM project_member WHERE principal_id = ?", r.get("id"));
+                        if (!ms.isEmpty()) projects = ms.stream().map(m -> (String) m.get("projectId")).collect(java.util.stream.Collectors.toUnmodifiableSet());
+                    }
+                    return new Principal((String) r.get("id"), (String) r.get("kind"), (String) r.get("name"), role, scope, projects);
                 });
         p.ifPresent(x -> cache.put(h, x));
         return p;
@@ -67,7 +75,8 @@ public class TokenService {
     @Transactional
     public Map<String, Object> issue(String kind, String name, String role, String projectScope, String label) {
         if (!List.of("HUMAN", "AGENT", "COLLECTOR").contains(kind)) throw ApiException.bad("invalid kind");
-        if (!List.of("OPERATOR", "VIEWER", "AGENT").contains(role)) throw ApiException.bad("invalid role");
+        if (!List.of("OPERATOR", "REVIEWER", "VIEWER", "AGENT").contains(role)) throw ApiException.bad("invalid role");
+        if ("REVIEWER".equals(role) && !"HUMAN".equals(kind)) throw ApiException.bad("Only HUMAN principals may be reviewers");
         if (!"HUMAN".equals(kind) && "OPERATOR".equals(role))
             throw ApiException.bad("Only HUMAN principals may hold the OPERATOR role");
         String pid = db.one("SELECT id FROM principal WHERE kind = ? AND name = ?", kind, name)
@@ -86,6 +95,9 @@ public class TokenService {
                 tid, principalId, hash(token), token.substring(0, Math.min(8, token.length())), label, scope);
         return Map.of("tokenId", tid, "principalId", principalId, "token", token);
     }
+
+    /** Membership or role changes must take effect immediately. */
+    public void invalidateCache() { cache.clear(); }
 
     @Transactional
     public void revoke(String tokenId) {

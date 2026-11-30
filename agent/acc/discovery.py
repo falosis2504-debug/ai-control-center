@@ -7,6 +7,8 @@ from pathlib import Path
 
 import psutil
 
+from . import config
+
 NATIVE = {"claude": "claude-code", "codex": "codex", "gemini": "gemini-cli", "agy": "gravity"}
 PACKAGES = {"@anthropic-ai/claude-code": "claude-code", "@openai/codex": "codex",
             "@google/gemini-cli": "gemini-cli"}
@@ -15,12 +17,22 @@ SERVICES = {"app-server", "exec-server", "completion", "mcp-server", "mcp", "ser
             "--sdk-url", "--version", "-v", "--help", "-h", "login", "logout", "update"}
 
 
-def classify(exe, argv):
+def configured_executables():
+    mapping = config.load().get("discoveryExecutables", {})
+    if not isinstance(mapping, dict):
+        raise ValueError("discoveryExecutables 설정에는 실행 파일의 절대 경로와 공급자 ID를 입력하세요.")
+    if any(not os.path.isabs(path) or not isinstance(provider, str) or not provider for path, provider in mapping.items()):
+        raise ValueError("실행 파일은 절대 경로로, 공급자는 등록된 ID로 지정하세요.")
+    return {os.path.normcase(os.path.realpath(path)): provider for path, provider in mapping.items()}
+
+
+def classify(exe, argv, configured=None):
     if not exe or not argv:
         return None
     name = Path(exe).name.lower().removesuffix(".exe")
     args = argv[1:]
-    provider = NATIVE.get(name)
+    path = os.path.normcase(os.path.realpath(exe))
+    provider = (configured or {}).get(path) or NATIVE.get(name)
     # Native Claude installations may resolve to a version-numbered executable.
     if not provider and re.search(r"/claude/versions/\d+(?:\.\d+){2}[^/]*$", exe.replace("\\", "/")):
         provider = "claude-code"
@@ -47,13 +59,14 @@ def identity(proc):
 
 def scan(processes=None):
     """Return only metadata. Arguments are examined locally and never retained."""
+    configured = configured_executables()
     found = {}
     for proc in psutil.process_iter() if processes is None else processes:
         try:
             with proc.oneshot():
                 if not owned(proc) or proc.status() == psutil.STATUS_ZOMBIE:
                     continue
-                provider = classify(proc.exe(), proc.cmdline())
+                provider = classify(proc.exe(), proc.cmdline(), configured)
                 if not provider:
                     continue
                 try:
@@ -79,7 +92,7 @@ def terminate(row):
     try:
         proc = psutil.Process(row["pid"])
         if (owned(proc) and identity(proc) == row["identity"]
-                and classify(proc.exe(), proc.cmdline()) == row["provider"]):
+                and classify(proc.exe(), proc.cmdline(), configured_executables()) == row["provider"]):
             proc.terminate()
             return True
     except psutil.NoSuchProcess:

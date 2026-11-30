@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { ref, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, qs } from '../api'
@@ -63,7 +64,7 @@ const tabs = { timeline: '이벤트 타임라인', logs: '실행 로그', errors
       <table v-else-if="rows.length" class="tbl">
         <thead><tr><th>시각</th><th>수준</th><th>프로젝트</th><th>에이전트</th><th>분류</th><th style="width:50%">메시지</th></tr></thead>
         <tbody><tr v-for="l in rows" :key="l.id" tabindex="0" @click="l.sessionId && openPanel({ type: 'session', id: l.sessionId })">
-          <td class="dim">{{ dt(l.createdAt) }}</td><td><span class="tag" :class="l.level === 'WARN' ? 'warn' : l.level === 'ERROR' ? 'bad' : ''">{{ l.level }}</span></td>
+          <td class="dim">{{ dt(l.createdAt) }}</td><td><span class="tag" :class="l.level === 'WARN' ? 'warn' : l.level === 'ERROR' ? 'bad' : ''">{{ codeLabel(l.level) }}</span></td>
           <td>{{ l.projectKey ?? '—' }}</td><td>{{ l.agentName ?? '—' }}</td><td class="dim">{{ l.category }}</td><td class="mono ellipsis" :title="l.message">{{ l.message }}</td></tr></tbody>
       </table>
       <Empty v-else text="실행 로그가 없습니다. 훅이나 래퍼가 도구 호출을 기록하면 표시됩니다." />
@@ -73,7 +74,7 @@ const tabs = { timeline: '이벤트 타임라인', logs: '실행 로그', errors
       <Empty v-if="!rows" loading />
       <table v-else-if="rows.length" class="tbl">
         <thead><tr><th>상태</th><th>유형</th><th>대상</th><th>프로젝트</th><th style="width:40%">상세 내용</th><th>탐지 일시</th><th>처리 일시</th></tr></thead>
-        <tbody><tr v-for="c in rows" :key="c.id"><td><span class="tag" :class="c.status === 'OPEN' ? 'warn' : ''">{{ c.status }}</span></td><td>{{ c.kind }}</td><td class="mono">{{ c.subject }}</td>
+        <tbody><tr v-for="c in rows" :key="c.id"><td><span class="tag" :class="c.status === 'OPEN' ? 'warn' : ''">{{ codeLabel(c.status) }}</span></td><td>{{ codeLabel(c.kind) }}</td><td class="mono">{{ c.subject }}</td>
           <td>{{ c.projectKey }}</td><td class="mono dim ellipsis" :title="JSON.stringify(c.detail)">{{ JSON.stringify(c.detail) }}</td><td class="dim">{{ ago(c.createdAt) }}</td><td class="dim">{{ ago(c.resolvedAt) }}</td></tr></tbody>
       </table>
       <Empty v-else text="탐지된 충돌이 없습니다." />

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
@@ -119,7 +120,7 @@ void fmtNum
         <div class="card">
           <ul v-if="o?.recentVerifications.length" class="dp-list" style="padding:4px 10px">
             <li v-for="v in o.recentVerifications" :key="v.id" style="cursor:pointer" @click="openPanel({ type: 'task', id: v.taskId })">
-              <Status kind="verification" :value="v.status" /><span class="mono">{{ v.taskKey }}</span><b>{{ v.kind }}</b><span class="grow ellipsis dim">{{ v.summary }}</span>
+              <Status kind="verification" :value="v.status" /><span class="mono">{{ v.taskKey }}</span><b>{{ codeLabel(v.kind) }}</b><span class="grow ellipsis dim">{{ v.summary }}</span>
               <Status kind="provenance" :value="v.provenance" /></li>
           </ul>
           <Empty v-else :loading="!o" text="검증 결과가 없습니다." :rows="2" />

@@ -115,3 +115,25 @@ export function fmtNum(n?: number | null): string {
 }
 export function usd(n?: number | null): string { return n === null || n === undefined ? '미산정' : '$' + Number(n).toFixed(2) }
 export function shortId(id?: string | null) { return id ? id.slice(0, 4) + '…' + id.slice(-6) : '—' }
+
+// Translate protocol values at the presentation boundary. Keep extension-defined values visible.
+const codeLabels: Record<string, string> = {
+  PROJECT: '프로젝트', GLOBAL: '전역', TASK: '작업', AGENT: '에이전트', HUMAN: '사람', COLLECTOR: '수집기',
+  VIEWER: '조회자', OPERATOR: '운영자', REVIEWER: '검토자', HIGH: '높음', MEDIUM: '보통', LOW: '낮음',
+  ACTIVE: '활성', ARCHIVED: '보관', OPEN: '열림', ACCEPTED: '수락', PROPOSED: '제안', RESOLVED: '해결',
+  INFO: '정보', WARN: '경고', ERROR: '오류', TEST: '테스트', BUILD: '빌드', LINT: '정적 검사',
+  SECURITY_SCAN: '보안 검사', ARTIFACT: '산출물', REVIEW: '검토', NOTE: '메모', GOAL: '목표',
+  REQUIREMENT: '요구사항', CONVENTION: '규약', PLAN: '계획', API_SPEC: 'API 명세', SCHEMA: '스키마',
+  INTERFACE: '인터페이스', SOLUTION: '해결 방법', FEEDBACK: '피드백', REQUEST: '요청', IMPLEMENTATION: '구현',
+  PROCESS_EXITED: '프로세스 종료', ADAPTER_ATTACHED: '훅·래퍼 세션으로 전환', CLOSED: '닫힘',
+  session: '세션', approval: '승인 요청', context: '컨텍스트', handoff: '인수인계', event: '이벤트',
+  task: '작업', agent: '에이전트', project: '프로젝트', decision: '의사결정',
+  'any reviewer': '검토자 미지정', 'human (approval)': '사람의 승인', 'any agent': '에이전트 미지정',
+  'verification (acc verify / CI)': '검증 실행기 (acc verify / CI)', operator: '운영자',
+}
+export function codeLabel(value?: string | null): string {
+  if (!value) return '—'
+  if (value.startsWith('reviewer: ')) return '검토자 · ' + value.slice(10)
+  if (value.startsWith('owner: ')) return '책임자 · ' + value.slice(7)
+  return codeLabels[value] ?? TASK_STATUS[value]?.ko ?? APPROVAL_STATUS[value]?.ko ?? value
+}

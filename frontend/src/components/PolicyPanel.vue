@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 // Versioned policy: GLOBAL (common security/cost rules) and PROJECT layers. Publishing creates a new version; runs snapshot it.
 import { onMounted, ref, watch } from 'vue'
 import { api, qs } from '../api'
@@ -26,7 +27,7 @@ async function publish() {
       <div class="row" style="margin-bottom:8px"><select v-model="projectId" class="input" aria-label="프로젝트"><option value="">전역만</option><option v-for="p in projects" :key="p.id" :value="p.id">{{ p.key }}</option></select>
         <span class="dim">전역 → 프로젝트 → 작업 순서로 재정의합니다.</span></div>
       <div class="tbl-wrap" tabindex="0" role="region" aria-label="정책 버전"><table class="tbl"><thead><tr><th>적용 범위</th><th>버전</th><th>메모</th><th>작성자</th><th>일시</th><th></th></tr></thead>
-        <tbody><tr v-for="v in versions" :key="v.id" style="cursor:default"><td><span class="tag">{{ v.scope }}</span></td><td class="num">v{{ v.version }}</td><td class="ellipsis">{{ v.note }}</td>
+        <tbody><tr v-for="v in versions" :key="v.id" style="cursor:default"><td><span class="tag">{{ codeLabel(v.scope) }}</span></td><td class="num">v{{ v.version }}</td><td class="ellipsis">{{ v.note }}</td>
           <td class="mono dim">{{ v.createdBy }}</td><td class="dim">{{ ago(v.createdAt) }}</td><td><button class="btn sm" @click="edit(v)">새 버전으로 편집</button></td></tr></tbody></table></div>
       <h4 class="dim" style="margin:12px 0 4px">적용 중인 정책 {{ effective ? JSON.stringify(effective.refs) : '' }}</h4>
       <pre class="code" style="max-height:300px">{{ effective ? JSON.stringify(effective.body, null, 2) : '…' }}</pre>

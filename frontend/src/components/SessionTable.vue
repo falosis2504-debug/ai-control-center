@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { ui, openPanel } from '../ui'
 import { ago, shortId } from '../meta'
 import Status from './Status.vue'
@@ -20,7 +21,7 @@ function current(s: any) { return (s.tasks ?? []).filter((t: any) => t.active) }
           <td class="mono" :title="s.providerSessionId ?? s.id">{{ shortId(s.id) }}</td>
           <td class="ellipsis"><template v-if="current(s).length"><span class="mono">{{ current(s)[0].key }}</span> {{ current(s)[0].title }}<span v-if="current(s).length > 1" class="dim"> +{{ current(s).length - 1 }}</span></template><span v-else class="dim">—</span></td>
           <td><span v-if="s.integrationLevel === 'PROCESS' && s.status === 'ACTIVE'" class="tag">프로세스 실행 중</span><Status v-else kind="session" :value="s.status" /></td>
-          <td><Status v-if="s.status !== 'ENDED'" kind="liveness" :value="s.liveness" /><span v-else class="dim">{{ s.endReason }}</span></td>
+          <td><Status v-if="s.status !== 'ENDED'" kind="liveness" :value="s.liveness" /><span v-else class="dim">{{ codeLabel(s.endReason) }}</span></td>
           <td class="ellipsis dim" style="max-width:220px" :title="s.currentStep">{{ s.currentStep ?? '—' }}</td>
           <td class="dim">{{ ago(s.startedAt) }}</td>
           <td class="dim">{{ ago(s.lastHeartbeatAt ?? s.lastActivityAt) }}</td>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
@@ -89,7 +90,7 @@ const tabs = { providers: '공급자 관리', policy: '정책 버전', prices: '
       </form>
       <div class="tbl-wrap" tabindex="0" role="region" aria-label="표"><Empty v-if="!rows" loading />
         <table v-else-if="rows.length" class="tbl"><thead><tr><th>유형</th><th>이름</th><th>신뢰 상태</th><th>버전 · 해시</th><th style="width:28%">설명</th><th>권한</th><th>마지막 확인</th><th>사용</th><th></th></tr></thead>
-          <tbody><tr v-for="s in rows" :key="s.id" style="cursor:default"><td><span class="tag">{{ s.kind }}</span></td><td class="mono" :title="s.location">{{ s.name }}</td>
+          <tbody><tr v-for="s in rows" :key="s.id" style="cursor:default"><td><span class="tag">{{ codeLabel(s.kind) }}</span></td><td class="mono" :title="s.location">{{ s.name }}</td>
             <td><span class="tag" :class="s.trustStatus === 'APPROVED' ? '' : s.trustStatus === 'BLOCKED' ? 'bad' : 'warn'">{{ s.trustStatus }}</span></td>
             <td class="mono dim" style="font-size:11px">{{ s.version ?? '—' }} · {{ s.contentHash?.slice(0, 10) ?? '—' }}</td><td class="ellipsis">{{ s.description }}</td>
             <td class="mono dim ellipsis" style="font-size:11px">{{ (s.permissions ?? []).join(', ') || '—' }}</td><td class="dim">{{ ago(s.lastSeenAt) }}</td><td class="num">{{ s.executions }}</td>
@@ -98,7 +99,7 @@ const tabs = { providers: '공급자 관리', policy: '정책 버전', prices: '
         <Empty v-else text="등록된 스킬이 없습니다. 훅으로 관측된 실행은 기록됩니다." /></div>
       <section class="section"><h2>스킬 실행 이력</h2>
         <div class="tbl-wrap" tabindex="0" role="region" aria-label="스킬 실행"><table v-if="skillExec.length" class="tbl"><thead><tr><th>스킬</th><th>단계</th><th>작업</th><th>상태</th><th>출처</th><th>사유 / 결과</th><th>일시</th></tr></thead>
-          <tbody><tr v-for="e in skillExec" :key="e.id"><td class="mono">{{ e.skillName }}</td><td>{{ e.phase ?? '—' }}</td><td class="mono">{{ e.taskKey ?? '—' }}</td><td><span class="tag">{{ e.status }}</span></td>
+          <tbody><tr v-for="e in skillExec" :key="e.id"><td class="mono">{{ e.skillName }}</td><td>{{ e.phase ?? '—' }}</td><td class="mono">{{ e.taskKey ?? '—' }}</td><td><span class="tag">{{ codeLabel(e.status) }}</span></td>
             <td><Status kind="provenance" :value="e.provenance" /></td><td class="ellipsis dim">{{ e.reason }} {{ e.result }}</td><td class="dim">{{ ago(e.createdAt) }}</td></tr></tbody></table>
           <Empty v-else text="스킬 실행 기록이 없습니다." /></div></section>
     </template>
@@ -121,7 +122,7 @@ const tabs = { providers: '공급자 관리', policy: '정책 버전', prices: '
       </form>
       <div class="tbl-wrap" tabindex="0" role="region" aria-label="표"><Empty v-if="!rows" loading />
         <table v-else class="tbl"><thead><tr><th>접두어</th><th>사용 주체</th><th>유형</th><th>역할</th><th>적용 범위</th><th>설명</th><th>등록 일시</th><th>최근 사용</th><th></th></tr></thead>
-          <tbody><tr v-for="t in rows" :key="t.id"><td class="mono">{{ t.tokenPrefix }}…</td><td>{{ t.name }}</td><td>{{ t.kind }}</td><td>{{ t.role }}</td><td class="mono dim">{{ t.projectScope ?? 'all' }}</td><td>{{ t.label }}</td>
+          <tbody><tr v-for="t in rows" :key="t.id"><td class="mono">{{ t.tokenPrefix }}…</td><td>{{ t.name }}</td><td>{{ codeLabel(t.kind) }}</td><td>{{ codeLabel(t.role) }}</td><td class="mono dim">{{ t.projectScope ?? 'all' }}</td><td>{{ t.label }}</td>
             <td class="dim">{{ ago(t.createdAt) }}</td><td class="dim">{{ ago(t.lastUsedAt) }}</td><td><span v-if="t.revokedAt" class="tag bad">폐기됨</span><button v-else class="btn sm danger" @click="revoke(t)">폐기</button></td></tr></tbody></table></div>
     </template>
 

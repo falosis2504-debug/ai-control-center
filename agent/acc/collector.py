@@ -29,7 +29,7 @@ def sweep(client):
         client.flush_spool()
         try:
             rows = discovery.scan()
-        except (OSError, psutil.Error) as e:
+        except (OSError, psutil.Error, ValueError) as e:
             rows = []
             out["error"] = "프로세스 목록 조회 실패: %s" % e
         sessions = dict(state.all_sessions())
@@ -73,7 +73,7 @@ def sweep(client):
                     out["error"] = str(e)
             except psutil.AccessDenied:
                 out["error"] = "프로세스를 제어할 권한이 없습니다."
-    except (ApiError, ConnectionError, OSError, psutil.Error) as e:
+    except (ApiError, ConnectionError, OSError, psutil.Error, ValueError) as e:
         out["error"] = str(e)
     return out
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
@@ -35,7 +36,7 @@ async function create() {
         <thead><tr><th>키</th><th>이름</th><th>상태</th><th>단계</th><th>완료율</th><th>잔여</th><th>실행 중</th><th>차단</th><th>승인 요청</th><th>AI / 세션</th><th>충돌</th><th>토큰</th><th>비용</th><th>수정 일시</th></tr></thead>
         <tbody>
           <tr v-for="p in rows" :key="p.id" tabindex="0" @click="router.push('/projects/' + p.key)" @keydown.enter="router.push('/projects/' + p.key)">
-            <td class="mono"><b>{{ p.key }}</b></td><td>{{ p.name }}</td><td><span class="tag">{{ p.status }}</span></td><td class="dim">{{ p.phase ?? '—' }}</td>
+            <td class="mono"><b>{{ p.key }}</b></td><td>{{ p.name }}</td><td><span class="tag">{{ codeLabel(p.status) }}</span></td><td class="dim">{{ p.phase ?? '—' }}</td>
             <td><span class="prog"><span class="bar"><i :style="{ width: (p.taskTotal ? p.taskDone * 100 / p.taskTotal : 0) + '%' }" /></span><span class="num">{{ p.taskDone }}/{{ p.taskTotal }}</span></span></td>
             <td class="num">{{ p.taskRemaining }}</td><td class="num">{{ p.taskRunning }}</td>
             <td><span v-if="p.taskBlocked" class="tag bad">{{ p.taskBlocked }}</span><span v-else class="dim">0</span></td>

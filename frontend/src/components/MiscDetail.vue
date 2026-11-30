@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { ref, onMounted, computed } from 'vue'
 import { api } from '../api'
 import { onLive } from '../live'
@@ -33,7 +34,7 @@ const isOp = computed(() => ui.me?.role === 'OPERATOR' && ui.me?.kind === 'HUMAN
   <Empty v-else-if="!d" loading :rows="6" />
 
   <div v-else-if="type === 'approval'">
-    <div class="row wrap"><Status kind="approval" :value="d.status" /><span class="tag">{{ d.kind }}</span><span class="dim">{{ d.projectKey }}</span></div>
+    <div class="row wrap"><Status kind="approval" :value="d.status" /><span class="tag">{{ codeLabel(d.kind) }}</span><span class="dim">{{ d.projectKey }}</span></div>
     <h3>{{ d.title }}</h3>
     <dl class="kv">
       <dt>요청자</dt><dd>{{ d.agentName ?? 'human/unknown' }} · {{ ago(d.createdAt) }}</dd>
@@ -60,7 +61,7 @@ const isOp = computed(() => ui.me?.role === 'OPERATOR' && ui.me?.kind === 'HUMAN
   </div>
 
   <div v-else-if="type === 'context'">
-    <div class="row wrap"><span class="tag">{{ d.scope }}</span><span class="tag">{{ d.kind }}</span><span class="tag" :class="d.trust === 'AGENT' ? 'warn' : ''">{{ d.trust === 'AGENT' ? 'agent-authored (untrusted)' : 'human-authored' }}</span>
+    <div class="row wrap"><span class="tag">{{ codeLabel(d.scope) }}</span><span class="tag">{{ codeLabel(d.kind) }}</span><span class="tag" :class="d.trust === 'AGENT' ? 'warn' : ''">{{ d.trust === 'AGENT' ? 'agent-authored (untrusted)' : 'human-authored' }}</span>
       <span v-if="d.pinned" class="tag">📌 고정</span><span class="dim">v{{ d.currentVersion }}</span></div>
     <h3>{{ d.title }}</h3>
     <div v-if="d.riskFlags?.length" class="banner bad">⚠ 위험 표시 {{ d.riskFlags.join(', ') }} · 에이전트에 지시하는 문구가 포함될 수 있어 비신뢰 데이터로 전달합니다.</div>
@@ -74,7 +75,7 @@ const isOp = computed(() => ui.me?.role === 'OPERATOR' && ui.me?.kind === 'HUMAN
   </div>
 
   <div v-else-if="type === 'handoff'">
-    <div class="row wrap"><span class="tag">{{ d.status }}</span><a href="#" class="mono" @click.prevent="openPanel({ type: 'task', id: d.taskId })">{{ d.taskKey }}</a></div>
+    <div class="row wrap"><span class="tag">{{ codeLabel(d.status) }}</span><a href="#" class="mono" @click.prevent="openPanel({ type: 'task', id: d.taskId })">{{ d.taskKey }}</a></div>
     <h3>인수인계 {{ d.taskTitle }}</h3>
     <dl class="kv"><dt>보낸 사람</dt><dd>{{ d.fromAgentName ?? '—' }}</dd><dt>받는 사람</dt><dd>{{ d.toAgentName ?? '모든 에이전트' }}</dd><dt>등록 일시</dt><dd>{{ dt(d.createdAt) }}</dd><dt>수락 일시</dt><dd>{{ dt(d.acceptedAt) }}</dd></dl>
     <template v-for="(label, k) in { goal: 'Goal', completed: '완료', remaining: 'Remaining', decisions: 'Decisions', changedFiles: '변경 파일', gitRef: 'Git 참조',

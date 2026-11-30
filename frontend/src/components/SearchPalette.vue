@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, qs } from '../api'
@@ -33,8 +34,8 @@ function key(e: KeyboardEvent) {
              role="combobox" aria-expanded="true" aria-controls="pal-list" :aria-activedescendant="results.length ? 'pal-' + idx : undefined" />
       <ul id="pal-list" class="pal-list" role="listbox">
         <li v-for="(r, i) in results" :id="'pal-' + i" :key="r.type + r.id" role="option" :aria-selected="i === idx" @mouseenter="idx = i" @click="go(r)">
-          <span class="tag">{{ r.type }}</span><span class="mono dim">{{ r.label }}</span><span class="grow ellipsis">{{ r.title }}</span>
-          <span v-if="r.status" class="dim">{{ r.status }}</span>
+          <span class="tag">{{ codeLabel(r.type) }}</span><span class="mono dim">{{ r.label }}</span><span class="grow ellipsis">{{ r.title }}</span>
+          <span v-if="r.status" class="dim">{{ codeLabel(r.status) }}</span>
         </li>
         <li v-if="q && !results.length" class="dim" style="cursor:default">검색 결과가 없습니다.</li>
       </ul>

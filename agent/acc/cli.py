@@ -151,7 +151,7 @@ def main(argv=None):
         from . import discovery
         try:
             rows = discovery.scan()
-        except (OSError, discovery.psutil.Error) as e:
+        except (OSError, ValueError, discovery.psutil.Error) as e:
             print("프로세스 목록을 읽을 수 없습니다: %s" % e, file=sys.stderr)
             return 4
         _print(rows) if args.json else _table(rows, ["provider", "pid", "cwd"])

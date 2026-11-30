@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { ref, onMounted } from 'vue'
 import { api } from '../api'
 import { onLive } from '../live'
@@ -29,7 +30,7 @@ async function resolveConflict(c: any) { await api.post(`/conflicts/${c.id}/reso
           <table v-if="d.approvals.length" class="tbl">
             <thead><tr><th>유형</th><th style="width:38%">요청</th><th>프로젝트</th><th>작업</th><th>요청자</th><th>대기</th><th>처리</th></tr></thead>
             <tbody><tr v-for="a in d.approvals" :key="a.id" tabindex="0" @click="openPanel({ type: 'approval', id: a.id })" @keydown.enter="openPanel({ type: 'approval', id: a.id })">
-              <td><span class="tag warn">{{ a.kind }}</span></td><td class="ellipsis"><b>{{ a.title }}</b> <span class="dim">{{ a.detail }}</span></td><td>{{ a.projectKey }}</td>
+              <td><span class="tag warn">{{ codeLabel(a.kind) }}</span></td><td class="ellipsis"><b>{{ a.title }}</b> <span class="dim">{{ a.detail }}</span></td><td>{{ a.projectKey }}</td>
               <td class="mono">{{ a.taskKey ?? '—' }}</td><td>⚙ {{ a.agentName ?? '?' }}</td><td class="dim">{{ ago(a.createdAt) }}</td>
               <td @click.stop><template v-if="!a.options?.length"><button class="btn sm primary" @click="quick(a, 'APPROVED')">승인</button> <button class="btn sm danger" @click="quick(a, 'REJECTED')">반려</button></template>
                 <button v-else class="btn sm" @click="openPanel({ type: 'approval', id: a.id })">선택…</button></td></tr></tbody>
@@ -45,7 +46,7 @@ async function resolveConflict(c: any) { await api.post(`/conflicts/${c.id}/reso
       <section class="section"><h2>충돌</h2>
         <div class="tbl-wrap">
           <table v-if="d.conflicts.length" class="tbl"><thead><tr><th>유형</th><th>대상</th><th>프로젝트</th><th>상세 내용</th><th>탐지 일시</th><th></th></tr></thead>
-            <tbody><tr v-for="c in d.conflicts" :key="c.id"><td><span class="tag warn">{{ c.kind }}</span></td><td class="mono">{{ c.subject }}</td><td>{{ c.projectKey }}</td>
+            <tbody><tr v-for="c in d.conflicts" :key="c.id"><td><span class="tag warn">{{ codeLabel(c.kind) }}</span></td><td class="mono">{{ c.subject }}</td><td>{{ c.projectKey }}</td>
               <td class="ellipsis dim" :title="JSON.stringify(c.detail)">{{ JSON.stringify(c.detail) }}</td><td class="dim">{{ ago(c.createdAt) }}</td>
               <td><button class="btn sm" @click="resolveConflict(c)">해결 처리</button></td></tr></tbody></table>
           <Empty v-else text="미해결 충돌이 없습니다." />

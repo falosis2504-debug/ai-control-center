@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { ref, onMounted, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, qs } from '../api'
@@ -36,7 +37,7 @@ const activeSessions = computed(() => sessions.value?.filter(s => s.status !== '
     <template v-else>
       <div class="page-h">
         <router-link to="/projects" class="dim">프로젝트 /</router-link>
-        <h1>{{ p.key }} · {{ p.name }}</h1><span class="tag">{{ p.status }}</span><span v-if="p.phase" class="tag">{{ p.phase }}</span>
+        <h1>{{ p.key }} · {{ p.name }}</h1><span class="tag">{{ codeLabel(p.status) }}</span><span v-if="p.phase" class="tag">{{ p.phase }}</span>
         <span class="grow" /><button class="btn primary" @click="adding = !adding">+ 작업</button>
       </div>
       <p v-if="p.goal" class="muted" style="margin:-4px 0 10px">{{ p.goal }}</p>

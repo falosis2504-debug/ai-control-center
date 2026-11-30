@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { api } from '../api'
 import { onLive } from '../live'
@@ -58,7 +59,7 @@ function copy(text: string) { navigator.clipboard?.writeText(text).then(() => to
       <dt>Git</dt><dd><span class="mono">{{ s.gitBranch ?? '—' }}</span><span v-if="s.gitWorktree" class="tag">워크트리</span> <span class="dim">{{ s.gitRepo }}</span></dd>
       <dt>시작</dt><dd>{{ dt(s.startedAt) }}</dd>
       <dt>마지막 신호</dt><dd>{{ ago(s.lastHeartbeatAt ?? s.lastActivityAt) }} <span class="dim"> (상태 신호 {{ ago(s.lastHeartbeatAt) }}, 활동 {{ ago(s.lastActivityAt) }})</span></dd>
-      <dt v-if="s.endedAt">종료</dt><dd v-if="s.endedAt">{{ dt(s.endedAt) }} · {{ s.endReason }}<span v-if="s.exitCode != null"> · 종료 코드 {{ s.exitCode }}</span></dd>
+      <dt v-if="s.endedAt">종료</dt><dd v-if="s.endedAt">{{ dt(s.endedAt) }} · {{ codeLabel(s.endReason) }}<span v-if="s.exitCode != null"> · 종료 코드 {{ s.exitCode }}</span></dd>
       <dt>토큰</dt><dd class="num">입력 {{ fmtNum(s.tokens.inputTokens) }} · 출력 {{ fmtNum(s.tokens.outputTokens) }} · 캐시 읽기/쓰기 {{ fmtNum(s.tokens.cacheReadTokens) }}/{{ fmtNum(s.tokens.cacheWriteTokens) }} · {{ usd(s.tokens.costUsd) }}</dd>
     </dl>
     <h4>세션에 연결된 작업</h4>
@@ -72,7 +73,7 @@ function copy(text: string) { navigator.clipboard?.writeText(text).then(() => to
       <ul class="dp-list"><li v-for="f in s.files" :key="f.path"><span class="mono grow ellipsis">{{ f.path }}</span><span class="dim">×{{ f.touchCount }} · {{ ago(f.lastTouchedAt) }}</span></li></ul></template>
     <h4>실행 로그 <span class="dim">(도구 호출 기록)</span></h4>
     <ul class="dp-list">
-      <li v-for="l in s.logs" :key="l.id" style="font-size:12px"><span class="mono dim">{{ dt(l.createdAt) }}</span><span v-if="l.level !== 'INFO'" class="tag warn">{{ l.level }}</span><span class="grow ellipsis" :title="l.message">{{ l.message }}</span></li>
+      <li v-for="l in s.logs" :key="l.id" style="font-size:12px"><span class="mono dim">{{ dt(l.createdAt) }}</span><span v-if="l.level !== 'INFO'" class="tag warn">{{ codeLabel(l.level) }}</span><span class="grow ellipsis" :title="l.message">{{ l.message }}</span></li>
       <li v-if="!s.logs.length" class="dim">실행 로그가 없습니다.</li>
     </ul>
   </div>

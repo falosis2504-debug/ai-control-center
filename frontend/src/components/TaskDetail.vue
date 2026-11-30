@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { ref, onMounted, computed } from 'vue'
 import { api } from '../api'
 import { onLive } from '../live'
@@ -41,7 +42,7 @@ const addItem = () => newItem.value.trim() && act(async () => { await api.post(`
   <Empty v-else-if="!t" loading :rows="8" />
   <div v-else>
     <div class="row wrap" style="gap:6px"><span class="mono dim">{{ t.key }}</span><Status :value="t.status" /><span class="prio" :class="t.priority">{{ t.priority }}</span><Status kind="phase" :value="t.phase" ko />
-      <span class="tag">{{ t.type }}</span><router-link :to="'/projects/' + t.projectKey" class="dim">{{ t.projectName }}</router-link></div>
+      <span class="tag">{{ codeLabel(t.type) }}</span><router-link :to="'/projects/' + t.projectKey" class="dim">{{ t.projectName }}</router-link></div>
     <h3>{{ t.title }}</h3>
     <div v-if="t.orphaned" class="banner warn">⚠ 실행 권한이 만료되었거나 세션이 종료되었습니다. 담당자를 재배정할 수 있습니다.</div>
     <div v-if="t.blocker && ['BLOCKED','FAILED','WAITING_INPUT','WAITING_APPROVAL'].includes(t.status)" class="banner" :class="t.status === 'FAILED' || t.status === 'BLOCKED' ? 'bad' : 'warn'">
@@ -98,17 +99,17 @@ const addItem = () => newItem.value.trim() && act(async () => { await api.post(`
     <template v-if="t.approvals.length"><h4>승인 요청</h4>
       <ul class="dp-list"><li v-for="a in t.approvals" :key="a.id"><Status kind="approval" :value="a.status" /><a href="#" class="grow ellipsis" @click.prevent="openPanel({ type: 'approval', id: a.id })">{{ a.title }}</a><span class="dim">{{ ago(a.createdAt) }}</span></li></ul></template>
     <template v-if="t.handoffs.length"><h4>인수인계</h4>
-      <ul class="dp-list"><li v-for="h in t.handoffs" :key="h.id"><span class="tag">{{ h.status }}</span><a href="#" class="grow" @click.prevent="openPanel({ type: 'handoff', id: h.id })">인계 자료 {{ h.id.slice(-6) }}</a><span class="dim">{{ ago(h.createdAt) }}</span></li></ul></template>
+      <ul class="dp-list"><li v-for="h in t.handoffs" :key="h.id"><span class="tag">{{ codeLabel(h.status) }}</span><a href="#" class="grow" @click.prevent="openPanel({ type: 'handoff', id: h.id })">인계 자료 {{ h.id.slice(-6) }}</a><span class="dim">{{ ago(h.createdAt) }}</span></li></ul></template>
     <template v-if="t.decisions.length"><h4>의사결정</h4>
-      <ul class="dp-list"><li v-for="d in t.decisions" :key="d.id"><span class="mono">ADR-{{ d.number }}</span><span class="grow ellipsis">{{ d.title }}</span><span class="tag">{{ d.status }}</span></li></ul></template>
+      <ul class="dp-list"><li v-for="d in t.decisions" :key="d.id"><span class="mono">ADR-{{ d.number }}</span><span class="grow ellipsis">{{ d.title }}</span><span class="tag">{{ codeLabel(d.status) }}</span></li></ul></template>
     <template v-if="t.artifacts.length"><h4>산출물</h4>
-      <ul class="dp-list"><li v-for="a in t.artifacts" :key="a.id"><span class="tag">{{ a.kind }}</span><span class="grow ellipsis">{{ a.name }}</span><a v-if="a.uri && /^https?:/.test(a.uri)" :href="a.uri" target="_blank" rel="noopener">열기</a></li></ul></template>
+      <ul class="dp-list"><li v-for="a in t.artifacts" :key="a.id"><span class="tag">{{ codeLabel(a.kind) }}</span><span class="grow ellipsis">{{ a.name }}</span><a v-if="a.uri && /^https?:/.test(a.uri)" :href="a.uri" target="_blank" rel="noopener">열기</a></li></ul></template>
     <template v-if="t.changedFiles?.length || t.plannedFiles?.length"><h4>파일</h4>
       <div v-if="t.plannedFiles?.length" class="dim">예정 <span class="mono">{{ t.plannedFiles.join(', ') }}</span></div>
       <div v-if="t.changedFiles?.length">변경 <span class="mono">{{ t.changedFiles.join(', ') }}</span></div></template>
     <template v-if="t.testResult"><h4>테스트 결과</h4><pre class="code">{{ JSON.stringify(t.testResult, null, 2) }}</pre></template>
     <template v-if="t.skills.length"><h4>사용한 스킬</h4>
-      <ul class="dp-list"><li v-for="s in t.skills" :key="s.id"><span class="mono">{{ s.skillName }}</span><span class="dim grow ellipsis">{{ s.reason }}</span><span class="tag">{{ s.status }}</span></li></ul></template>
+      <ul class="dp-list"><li v-for="s in t.skills" :key="s.id"><span class="mono">{{ s.skillName }}</span><span class="dim grow ellipsis">{{ s.reason }}</span><span class="tag">{{ codeLabel(s.status) }}</span></li></ul></template>
 
     <h4><button class="btn ghost sm" :aria-expanded="showEvents" @click="showEvents = !showEvents">{{ showEvents ? '▾' : '▸' }} 이벤트 이력 ({{ t.events.length }})</button></h4>
     <ul v-if="showEvents" class="dp-list">

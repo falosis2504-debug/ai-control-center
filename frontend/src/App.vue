@@ -78,11 +78,11 @@ watch(() => route.fullPath, () => { ui.mobileNav = false })
 <template>
   <router-view v-if="bare" />
   <div v-else class="shell" :class="{ collapsed: ui.snbCollapsed, 'has-panel': ui.panel && !ui.panelCollapsed, 'nav-open': ui.mobileNav }">
-    <a href="#main" class="sr-only">Skip to content</a>
+    <a href="#main" class="sr-only skip">Skip to content</a>
     <header class="top">
       <button class="btn ghost only-mobile" aria-label="Open navigation" @click="ui.mobileNav = !ui.mobileNav">☰</button>
       <router-link to="/overview" class="brand" aria-label="AI Control Center home"><span class="logo" aria-hidden="true">◈</span><span class="brand-t">AI Control Center</span></router-link>
-      <button class="search-btn" @click="ui.search = true" aria-label="Search (Ctrl+K)">
+      <button class="search-btn" @click="ui.search = true" aria-keyshortcuts="Control+K /">
         <span aria-hidden="true">⌕</span><span class="grow ellipsis">Search projects, tasks, sessions…</span><kbd>Ctrl K</kbd>
       </button>
       <div class="grow" />

@@ -94,12 +94,12 @@ const tabs = { timeline: '이벤트 타임라인', logs: '실행 로그', errors
             <Empty v-if="!usage.byDay.length" text="No usage recorded in range." />
           </div></section>
         <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr))">
-          <section class="section"><h2>By provider / model</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Provider</th><th>Model</th><th>In</th><th>Out</th><th>Cache r/w</th><th>Cost</th><th>Source</th></tr></thead>
+          <section class="section"><h2>By provider / model</h2><div class="tbl-wrap" tabindex="0" role="region" aria-label="Table"><table class="tbl"><thead><tr><th>Provider</th><th>Model</th><th>In</th><th>Out</th><th>Cache r/w</th><th>Cost</th><th>Source</th></tr></thead>
             <tbody><tr v-for="m in usage.byModel" :key="m.providerId + m.model"><td>{{ m.providerId }}</td><td class="mono">{{ m.model }}</td><td class="num">{{ fmtNum(m.inputTokens) }}</td><td class="num">{{ fmtNum(m.outputTokens) }}</td>
               <td class="num">{{ fmtNum(m.cacheReadTokens) }}/{{ fmtNum(m.cacheWriteTokens) }}</td><td class="num">{{ usd(m.costUsd) }}</td><td><Status kind="provenance" :value="m.provenance" /></td></tr></tbody></table></div></section>
-          <section class="section"><h2>By project</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Project</th><th>Tokens</th><th>Cost</th></tr></thead>
+          <section class="section"><h2>By project</h2><div class="tbl-wrap" tabindex="0" role="region" aria-label="Table"><table class="tbl"><thead><tr><th>Project</th><th>Tokens</th><th>Cost</th></tr></thead>
             <tbody><tr v-for="p in usage.byProject" :key="p.projectKey"><td>{{ p.projectKey ?? 'unmapped' }}</td><td class="num">{{ fmtNum(p.tokens) }}</td><td class="num">{{ usd(p.costUsd) }}</td></tr></tbody></table></div></section>
-          <section class="section"><h2>Top sessions</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Session</th><th>Agent</th><th>Tokens</th><th>Cost</th></tr></thead>
+          <section class="section"><h2>Top sessions</h2><div class="tbl-wrap" tabindex="0" role="region" aria-label="Table"><table class="tbl"><thead><tr><th>Session</th><th>Agent</th><th>Tokens</th><th>Cost</th></tr></thead>
             <tbody><tr v-for="s in usage.bySession" :key="s.sessionId" tabindex="0" @click="s.sessionId && openPanel({ type: 'session', id: s.sessionId })"><td class="mono">{{ s.sessionId?.slice(-8) ?? '—' }}</td><td>{{ s.agentName }}</td><td class="num">{{ fmtNum(s.tokens) }}</td><td class="num">{{ usd(s.costUsd) }}</td></tr></tbody></table></div></section>
         </div>
       </template>

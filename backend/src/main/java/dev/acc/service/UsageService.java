@@ -41,7 +41,7 @@ public class UsageService {
                     INSERT INTO token_usage(project_id, session_id, agent_id, task_id, provider_id, model, input_tokens, output_tokens,
                       cache_read_tokens, cache_write_tokens, cost_usd, provenance, source_ref)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (source_ref) DO NOTHING""",
-                    r.str("projectId", (String) s.get("projectId")), sessionId, r.str("agentId", (String) s.get("agentId")), r.str("taskId"),
+                    r.str("projectId", (String) s.get("projectId")), sessionId, r.str("agentId", (String) s.get("agentId")), resolveTask(r.str("taskId")),
                     r.str("provider", (String) s.get("providerId")), model, it, ot, cr, cw, cost,
                     r.oneOf("provenance", "REPORTED", "OBSERVED", "REPORTED", "INFERRED"), r.str("sourceRef"));
             if (n > 0) inserted++; else duplicates++;
@@ -105,16 +105,26 @@ public class UsageService {
         String sessionId = in.str("sessionId");
         String projectId = in.str("projectId");
         if (projectId == null && sessionId != null) projectId = db.scalar(String.class, "SELECT project_id FROM agent_session WHERE id = ?", sessionId);
+        String taskId = resolveTask(in.str("taskId"));
+        if (projectId == null && taskId != null) projectId = db.scalar(String.class, "SELECT project_id FROM task WHERE id = ?", taskId);
         String id = Ids.next("skx");
         db.update("""
                 INSERT INTO skill_execution(id, skill_name, session_id, task_id, project_id, phase, reason, status, result, provenance)
-                VALUES (?,?,?,?,?,?,?,?,?,?)""", id, in.req("skillName"), sessionId, in.str("taskId"), projectId, in.str("phase"),
+                VALUES (?,?,?,?,?,?,?,?,?,?)""", id, in.req("skillName"), sessionId, taskId, projectId, in.str("phase"),
                 SecretMasker.mask(in.str("reason")), in.oneOf("status", "LOADED", "LOADED", "SUCCEEDED", "FAILED"),
                 SecretMasker.mask(in.str("result")), in.oneOf("provenance", "REPORTED", "OBSERVED", "REPORTED"));
         events.append(new EventStore.Envelope(Ids.next("evt"), "skill.loaded", EventStore.SCHEMA_VERSION, projectId, in.str("agentId"),
-                sessionId, in.str("taskId"), java.time.Instant.now(), "control-plane", in.str("provenance", "REPORTED"),
+                sessionId, taskId, java.time.Instant.now(), "control-plane", in.str("provenance", "REPORTED"),
                 Map.of("skill", in.str("skillName"), "status", in.str("status", "LOADED"))));
         return db.one("SELECT * FROM skill_execution WHERE id = ?", id).orElseThrow();
+    }
+
+    /** Accepts task id or key (ACC-12), like every other tool. */
+    private String resolveTask(String idOrKey) {
+        if (idOrKey == null) return null;
+        String id = db.scalar(String.class, "SELECT id FROM task WHERE id = ? OR key = upper(?)", idOrKey, idOrKey);
+        if (id == null) throw dev.acc.common.ApiException.notFound("Task", idOrKey);
+        return id;
     }
 
     public List<Map<String, Object>> skills() {

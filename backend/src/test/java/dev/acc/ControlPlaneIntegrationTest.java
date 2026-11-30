@@ -22,6 +22,7 @@ class ControlPlaneIntegrationTest extends IntegrationTestBase {
     @Autowired IngestService ingest;
     @Autowired LivenessMonitor liveness;
     @Autowired ToolService tools;
+    @Autowired UsageService usage;
 
     String projectId, projectKey, agentA, agentB, sessA, sessB;
 
@@ -234,6 +235,15 @@ class ControlPlaneIntegrationTest extends IntegrationTestBase {
         assertThat(tasks.nextUp(5)).isNotNull();
         assertThat(agents.listSessions(null, null, true, 10)).isNotEmpty();
         assertThat(agents.listAgents()).isNotEmpty();
+    }
+
+    @Test
+    void toolsAcceptTaskKeys() {
+        String t = task("keyed");
+        String key = db.scalar(String.class, "SELECT key FROM task WHERE id = ?", t);
+        var r = usage.recordSkill(in("skillName", "x", "taskId", key, "sessionId", sessA));
+        assertThat(r.get("taskId")).isEqualTo(t);
+        assertThat(r.get("projectId")).isEqualTo(projectId);
     }
 
     @Test

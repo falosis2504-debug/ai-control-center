@@ -23,8 +23,11 @@ public class AgentService {
     private final EventStore events;
     private final ProjectService projects;
     private final SettingsService settings;
+    private final RunService runs;
 
-    public AgentService(Db db, EventStore events, ProjectService projects, SettingsService settings) {
+    public AgentService(Db db, EventStore events, ProjectService projects, SettingsService settings,
+                        @org.springframework.context.annotation.Lazy RunService runs) {
+        this.runs = runs;
         this.db = db;
         this.events = events;
         this.projects = projects;
@@ -206,8 +209,9 @@ public class AgentService {
         if (before != null && !"OK".equals(before))
             events.record("agent.connected", (String) s.get("projectId"), (String) s.get("agentId"), sid, null,
                     Map.of("recoveredFrom", before));
+        // the control payload rides on the heartbeat so wrappers learn about cancel/limits within one interval
         return Map.of("sessionId", sid, "ended", false, "leasesRenewed", renewed,
-                "intervalSeconds", settings.intValue("heartbeat.interval.seconds", 30));
+                "intervalSeconds", settings.intValue("heartbeat.interval.seconds", 30), "control", runs.control(sid));
     }
 
     /** Hook / wrapper activity: status changes + execution log entry. Late (out-of-order) activity after end is ignored. */
@@ -224,6 +228,7 @@ public class AgentService {
                   status = CASE WHEN ? >= last_activity_at THEN coalesce(?, status) ELSE status END,
                   current_step = CASE WHEN ? >= last_activity_at THEN coalesce(?, current_step) ELSE current_step END
                 WHERE id = ?""", Timestamp.from(at), Timestamp.from(at), status, Timestamp.from(at), step, sid);
+        if ("TOOL".equals(in.str("category"))) runs.countToolCall(sid);
         String message = in.str("message");
         if (message != null) {
             db.update("INSERT INTO execution_log(session_id, task_id, level, category, message, data, created_at) VALUES (?,?,?,?,?,?::jsonb,?)",
@@ -255,6 +260,12 @@ public class AgentService {
         List<Map<String, Object>> orphaned = db.list("""
                 UPDATE task_lease SET expires_at = now() WHERE holder_session_id = ? AND expires_at > now() RETURNING task_id""", sid);
         db.update("UPDATE file_reservation SET released_at = now() WHERE holder_session_id = ? AND released_at IS NULL", sid);
+        // attempts of this session end now: a pending cancel is confirmed by the session ending (observed),
+        // otherwise the attempt is ABANDONED (work stops being performed; the task is NOT failed)
+        for (Map<String, Object> r : db.list("SELECT id, task_id, cancel_requested_at FROM task_run WHERE session_id = ? AND status = 'RUNNING'", sid)) {
+            if (r.get("cancelRequestedAt") != null) runs.acknowledgeCancel((String) r.get("id"), "session-ended:" + reason);
+            else runs.end((String) r.get("id"), "ABANDONED", "SESSION_ENDED:" + reason);
+        }
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("reason", reason);
         payload.put("exitCode", in.integer("exitCode"));

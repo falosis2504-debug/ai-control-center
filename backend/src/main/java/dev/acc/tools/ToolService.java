@@ -23,7 +23,8 @@ public class ToolService {
     private final TransactionTemplate tx;
 
     public ToolService(Db db, TransactionTemplate tx, ProjectService projects, AgentService agents, TaskService tasks,
-                       ContextService context, ApprovalService approvals, ConflictService conflicts, UsageService usage) {
+                       ContextService context, ApprovalService approvals, ConflictService conflicts, UsageService usage,
+                       RunService runs, VerificationService verifications, ProvenanceService provenance) {
         this.db = db;
         this.tx = tx;
 
@@ -87,8 +88,8 @@ public class ToolService {
                 "status:string BACKLOG|READY", "checklist:string[] Evidence-based progress items", "dependsOn:string[] task ids/keys",
                 "acceptanceCriteria:string", "expectedOutput:string", "requiresReview:boolean", "plannedFiles:string[]", "assigneeType:string NONE|AGENT|HUMAN",
                 "assigneeId:string", "milestoneId:string", "sessionId:string"));
-        add(ToolDef.of("claim_task", "Claim a task -> fencing leaseToken (required by start/progress/complete). Re-claim by holder is idempotent.", true,
-                tasks::claim, "taskId:string!", "agentId:string!", "sessionId:string", "ttlSeconds:integer"));
+        add(ToolDef.of("claim_task", "Claim a task -> new execution attempt + fencing leaseToken. Policy preflight: concurrency, attempt limit, model for task risk, budget reservation. Returns resumeContext for retries/resumes.", true,
+                tasks::claim, "taskId:string!", "agentId:string!", "sessionId:string", "ttlSeconds:integer", "model:string model that will do the work"));
         add(ToolDef.of("start_task", "Move a claimed task to RUNNING.", true, tasks::start, "taskId:string!", "leaseToken:string!", "sessionId:string"));
         add(ToolDef.of("update_task_progress", "Mark checklist items done (by id or exact title) with evidence, add items, report step/next action/changed files.", true,
                 tasks::progress, "taskId:string!", "leaseToken:string!", "checklistDone:string[]", "evidence:string", "addChecklist:string[]",
@@ -96,8 +97,8 @@ public class ToolService {
                 "agentId:string", "sessionId:string"));
         add(ToolDef.of("report_blocker", "Report a blocker. kind=INPUT -> WAITING_INPUT, otherwise BLOCKED.", true,
                 tasks::reportBlocker, "taskId:string!", "leaseToken:string!", "reason:string!", "kind:string DEPENDENCY|EXTERNAL|INPUT|TECHNICAL"));
-        add(ToolDef.of("complete_task", "Complete a task. Requires all checklist items done; tasks with requiresReview go to REVIEW for a human.", true,
-                tasks::complete, "taskId:string!", "leaseToken:string!", "summary:string", "testResult:object", "changedFiles:string[]"));
+        add(ToolDef.of("complete_task", "Report completion. Checklist must be done; the task goes to VERIFYING until required checks are verified (OBSERVED), then REVIEW (human) or DONE.", true,
+                tasks::complete, "taskId:string!", "leaseToken:string!", "summary:string", "testResult:object self-reported (kept as REPORTED)", "changedFiles:string[]", "headCommit:string"));
         add(ToolDef.of("fail_task", "Mark a task FAILED with a reason (releases the lease).", true, tasks::fail, "taskId:string!", "leaseToken:string!", "reason:string!"));
         add(ToolDef.of("release_task", "Give a task back (READY, unassigned) without failing it.", true, tasks::release, "taskId:string!", "leaseToken:string!", "reason:string"));
 
@@ -139,13 +140,45 @@ public class ToolService {
         add(ToolDef.of("record_skill_execution", "Record that a skill was loaded/applied, why, and the result.", false,
                 usage::recordSkill, "skillName:string!", "sessionId:string", "taskId:string", "projectId:string", "phase:string", "reason:string",
                 "status:string LOADED|SUCCEEDED|FAILED", "result:string", "provenance:string OBSERVED|REPORTED", "agentId:string"));
-        add(ToolDef.of("report_token_usage", "Report token usage (deduplicated by sourceRef). Cost is computed only from configured prices.", false,
+        addPhase2(tasks, runs, verifications, provenance);
+        add(ToolDef.of("report_token_usage", "Report token usage (deduplicated by sourceRef). Attributed to the session's running attempt. Cost: reported amount, else versioned price book, else UNPRICED (null, never 0).", false,
                 usage::recordTokens, "sessionId:string", "records:object[] [{model,inputTokens,outputTokens,cacheReadTokens,cacheWriteTokens,sourceRef,provenance}]",
                 "model:string", "inputTokens:integer", "outputTokens:integer", "cacheReadTokens:integer", "cacheWriteTokens:integer", "sourceRef:string",
-                "provenance:string"));
+                "provenance:string", "costAmount:string provider-reported amount", "currency:string", "usageKind:string AI|COMPUTE", "taskId:string", "recordedAt:string"));
     }
 
     private void add(ToolDef d) { tools.put(d.name(), d); }
+
+    private void addPhase2(TaskService tasks, RunService runs, VerificationService verifications, ProvenanceService provenance) {
+        // --- execution control (polled by wrappers / hooks; the executor enforces, the server records)
+        add(ToolDef.of("get_run_control", "Control signal for the session's running attempt: cancel requested?, reason, tool calls left, command rules (policy).", false,
+                in -> runs.control(in.req("sessionId")), "sessionId:string!"));
+        add(ToolDef.of("acknowledge_control", "Executor confirms it stopped after a cancel request (wrapper killed the process / hook stopped the agent).", true,
+                in -> {
+                    String runId = in.has("runId") ? in.str("runId") : runs.activeForSession(in.req("sessionId")).map(r -> (String) r.get("id"))
+                            .orElseThrow(() -> ApiException.conflict("NO_ACTIVE_RUN", "no running attempt for this session"));
+                    runs.acknowledgeCancel(runId, in.str("source", "executor"));
+                    return Map.of("runId", runId, "acknowledged", true);
+                }, "sessionId:string", "runId:string", "source:string WRAPPER|CLAUDE_HOOK|..."));
+        add(ToolDef.of("get_resume_context", "Server-built resume context for a task: goal, completion requirements, done/remaining, decisions, cautions, attempts, last verifications, budget, permissions.", false,
+                in -> runs.resumeContext(tasks.resolveId(in.req("taskId"))), "taskId:string!"));
+        add(ToolDef.of("record_git", "Record repository facts for the running attempt (base commit at start, head commit after changes).", true,
+                runs::recordGit, "sessionId:string", "runId:string", "repo:string", "branch:string", "worktree:string", "baseCommit:string", "headCommit:string"));
+        // --- verification
+        add(ToolDef.of("record_verification", "Record a check result. OBSERVED only from an executing tool (acc verify / CI); agent claims are REPORTED. REVIEW verdicts require a human reviewer.", true,
+                verifications::record, "taskId:string!", "kind:string! TEST|BUILD|LINT|SECURITY_SCAN|ARTIFACT|REVIEW", "status:string! PASSED|FAILED|ERROR|SKIPPED",
+                "provenance:string OBSERVED|REPORTED", "source:string acc-verify|ci|agent", "command:string", "exitCode:integer", "durationMs:integer",
+                "commit:string", "summary:string", "evidence:object", "sourceRef:string dedup key", "runId:string", "sessionId:string"));
+        // --- provenance / supply chain
+        add(ToolDef.of("record_dependencies", "Record dependency changes (from acc deps: manifest diff vs base commit; license from installed metadata when available).", true,
+                provenance::recordDependencies, "taskId:string!", "changes:object[]! [{ecosystem,name,oldVersion,newVersion,change,license,licenseSource,manifest}]",
+                "baseCommit:string", "provenance:string OBSERVED|REPORTED", "runId:string", "sessionId:string"));
+        add(ToolDef.of("record_source", "Record a reference used for the work. Agents can only state AI_STATEMENT or UNVERIFIABLE; VERIFIED needs a human.", true,
+                provenance::recordSource, "taskId:string!", "kind:string REQUIREMENT|OFFICIAL_DOC|REPOSITORY|ISSUE|STANDARD|EXTERNAL_CODE|OTHER", "ref:string!",
+                "note:string", "verification:string VERIFIED|AI_STATEMENT|UNVERIFIABLE", "license:string", "runId:string"));
+        add(ToolDef.of("report_extensions", "Inventory of skills / plugins / MCP servers / hooks on a workstation (content hash, version, permissions). Changed hashes reset trust to UNREVIEWED.", true,
+                provenance::reportExtensions, "items:object[]! [{kind,name,providerScope,version,contentHash,location,source,permissions,description}]", "sessionId:string"));
+    }
 
     static Map<String, String> filters(In in, ProjectService projects) {
         Map<String, String> f = new HashMap<>();

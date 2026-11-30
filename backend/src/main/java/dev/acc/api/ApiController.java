@@ -34,10 +34,21 @@ public class ApiController {
     private final TokenService tokens;
     private final SettingsService settings;
     private final EventBus bus;
+    private final RunService runs;
+    private final VerificationService verifications;
+    private final PolicyService policies;
+    private final PriceService prices;
+    private final ProvenanceService provenance;
+    private final SavedViewService views;
+    private final AuditService audit;
 
     public ApiController(Db db, ProjectService projects, AgentService agents, TaskService tasks, ContextService context,
                          ApprovalService approvals, ConflictService conflicts, UsageService usage, OverviewService overview,
-                         IngestService ingest, ToolService tools, TokenService tokens, SettingsService settings, EventBus bus) {
+                         IngestService ingest, ToolService tools, TokenService tokens, SettingsService settings, EventBus bus,
+                         RunService runs, VerificationService verifications, PolicyService policies, PriceService prices,
+                         ProvenanceService provenance, SavedViewService views, AuditService audit) {
+        this.runs = runs; this.verifications = verifications; this.policies = policies; this.prices = prices;
+        this.provenance = provenance; this.views = views; this.audit = audit;
         this.db = db; this.projects = projects; this.agents = agents; this.tasks = tasks; this.context = context;
         this.approvals = approvals; this.conflicts = conflicts; this.usage = usage; this.overview = overview;
         this.ingest = ingest; this.tools = tools; this.tokens = tokens; this.settings = settings; this.bus = bus;
@@ -150,7 +161,98 @@ public class ApiController {
     @PostMapping("/tasks/{id}/transition")
     public Object transition(@PathVariable String id, @RequestBody JsonNode b) {
         In in = In.of(b);
-        return tasks.transition(id, in.req("status"), in.str("reason"), in.str("leaseToken"));
+        return tasks.transition(id, in.req("status"), in.str("reason"), in.str("leaseToken"), in.bool("force", false));
+    }
+
+    // ------------------------------------------------------------------ attempts & controls (only what the system can carry out)
+    @PostMapping("/tasks/{id}/cancel")
+    public Object cancelTask(@PathVariable String id, @RequestBody(required = false) JsonNode b) { return tasks.cancel(id, In.of(b).str("reason", "cancelled")); }
+
+    @PostMapping("/tasks/{id}/stop")
+    public Object stopTask(@PathVariable String id, @RequestBody(required = false) JsonNode b) { return tasks.stop(id, In.of(b).str("reason", "stopped")); }
+
+    @PostMapping("/tasks/{id}/resume")
+    public Object resumeTask(@PathVariable String id, @RequestBody(required = false) JsonNode b) { return tasks.resume(id, In.of(b).str("note")); }
+
+    @PostMapping("/tasks/{id}/retry")
+    public Object retryTask(@PathVariable String id, @RequestBody(required = false) JsonNode b) { return tasks.retry(id, In.of(b).str("note")); }
+
+    @GetMapping("/tasks/{id}/resume-context")
+    public Object resumeContext(@PathVariable String id) { return runs.resumeContext(tasks.resolveId(id)); }
+
+    @GetMapping("/tasks/{id}/provenance")
+    public Object taskProvenance(@PathVariable String id) {
+        String tid = tasks.resolveId(id);
+        tasks.get(tid);   // visibility check
+        return provenance.forTask(tid);
+    }
+
+    @PostMapping("/verifications")
+    public Object verify(@RequestBody JsonNode b) { return verifications.record(In.of(b)); }
+
+    @GetMapping("/verifications/recent")
+    public Object recentVerifications(@RequestParam(defaultValue = "20") int limit) { return verifications.recent(Math.min(limit, 200)); }
+
+    // ------------------------------------------------------------------ policy / prices / budgets
+    @GetMapping("/policies")
+    public Object policyVersions(@RequestParam(required = false) String projectId) {
+        return policies.versions(projectId == null ? null : projects.resolveId(projectId));
+    }
+
+    @GetMapping("/policies/effective")
+    public Object effectivePolicy(@RequestParam(required = false) String projectId) {
+        String pid = projectId == null ? null : projects.resolveId(projectId);
+        if (pid != null) Auth.checkProject(pid);
+        var e = policies.effective(pid, null);
+        return Map.of("refs", e.refs(), "body", e.body());
+    }
+
+    @PostMapping("/policies")
+    public Object publishPolicy(@RequestBody JsonNode b) {
+        In in = In.of(b);
+        return policies.publish(in.str("scope", "PROJECT"), in.has("projectId") ? projects.resolveId(in.str("projectId")) : null, in.json("body"), in.str("note"));
+    }
+
+    @GetMapping("/prices")
+    public Object priceBook() { return prices.list(); }
+
+    @PostMapping("/prices")
+    public Object addPrice(@RequestBody JsonNode b) { return prices.add(In.of(b)); }
+
+    @PostMapping("/usage/settlements")
+    public Object settle(@RequestBody JsonNode b) { return usage.settle(In.of(b)); }
+
+    @GetMapping("/projects/{id}/budget")
+    public Object projectBudget(@PathVariable String id) {
+        String pid = projects.resolveId(id);
+        Auth.checkProject(pid);
+        return runs.budgetsStatus("PROJECT", pid, policies.effective(pid, null).at("budget"));
+    }
+
+    // ------------------------------------------------------------------ supply chain
+    @PostMapping("/extensions/{id}/trust")
+    public Object trust(@PathVariable String id, @RequestBody JsonNode b) { return provenance.setTrust(id, In.of(b).req("status")); }
+
+    @GetMapping("/extensions/{id}/history")
+    public Object extensionHistory(@PathVariable String id) { return provenance.extensionHistory(id); }
+
+    // ------------------------------------------------------------------ saved views / explicit availability
+    @GetMapping("/views")
+    public Object myViews(@RequestParam(required = false) String route) { return views.mine(route); }
+
+    @PostMapping("/views")
+    public Object saveView(@RequestBody JsonNode b) { return views.save(In.of(b)); }
+
+    @DeleteMapping("/views/{id}")
+    public Object deleteView(@PathVariable String id) { views.delete(id); return Map.of("deleted", id); }
+
+    /** Availability is set by the person themselves; nothing is inferred from behaviour. */
+    @PutMapping("/me/status")
+    public Object setMyStatus(@RequestBody JsonNode b) {
+        String st = In.of(b).oneOf("status", null, "UNSET", "AVAILABLE", "BUSY", "AWAY");
+        if (st == null) throw new IllegalArgumentException("status required");
+        db.update("UPDATE principal SET status = ?, status_updated_at = now() WHERE id = ?", st, Auth.current().id());
+        return Map.of("status", st);
     }
 
     @PostMapping("/tasks/{id}/reassign")
@@ -333,8 +435,7 @@ public class ApiController {
         Auth.requireOperator();
         String v = In.of(b).req("value");
         settings.put(key, v);
-        db.update("INSERT INTO audit_log(principal_id, action, target_type, target_id, detail) VALUES (?, 'setting.update', 'setting', ?, ?::jsonb)",
-                Auth.current().id(), key, db.json(Map.of("value", v)));
+        audit.record("setting.update", "setting", key, null, null, Map.of("value", v));
         return settings.all();
     }
 
@@ -347,8 +448,7 @@ public class ApiController {
         In in = In.of(b);
         String scope = in.has("projectId") ? projects.resolveId(in.str("projectId")) : null;
         Map<String, Object> t = tokens.issue(in.str("kind", "AGENT"), in.req("name"), in.str("role", "AGENT"), scope, in.str("label"));
-        db.update("INSERT INTO audit_log(principal_id, action, target_type, target_id, detail) VALUES (?, 'token.issue', 'token', ?, ?::jsonb)",
-                Auth.current().id(), t.get("tokenId"), db.json(Map.of("name", in.str("name"), "role", in.str("role", "AGENT"))));
+        audit.record("token.issue", "token", (String) t.get("tokenId"), scope, null, Map.of("name", in.str("name"), "role", in.str("role", "AGENT")));
         return t;
     }
 
@@ -356,17 +456,32 @@ public class ApiController {
     public Object revoke(@PathVariable String id) {
         Auth.requireOperator();
         tokens.revoke(id);
-        db.update("INSERT INTO audit_log(principal_id, action, target_type, target_id) VALUES (?, 'token.revoke', 'token', ?)", Auth.current().id(), id);
+        audit.record("token.revoke", "token", id, null, null, Map.of());
         return Map.of("revoked", id);
     }
 
     @GetMapping("/audit")
-    public Object audit() {
+    public Object audit(@RequestParam(required = false) String projectId, @RequestParam(required = false) String taskId) {
         Auth.requireOperator();
-        return db.list("SELECT * FROM audit_log ORDER BY id DESC LIMIT 300");
+        return db.list("""
+                SELECT a.*, p.name AS principal_name, t.key AS task_key FROM audit_log a LEFT JOIN principal p ON p.id = a.principal_id
+                LEFT JOIN task t ON t.id = a.task_id
+                WHERE (?::text IS NULL OR a.project_id = ?) AND (?::text IS NULL OR a.task_id = ?) ORDER BY a.id DESC LIMIT 500""",
+                projectId == null ? null : projects.resolveId(projectId), projectId == null ? null : projects.resolveId(projectId),
+                taskId == null ? null : tasks.resolveId(taskId), taskId == null ? null : tasks.resolveId(taskId));
     }
 
     @GetMapping("/humans")
-    public Object humans() { return db.list("SELECT id, name, role FROM principal WHERE kind = 'HUMAN' ORDER BY name"); }
+    public Object humans() {
+        // explicit, user-set availability + assigned/review load (no inferred activity)
+        return db.list("""
+                SELECT p.id, p.name, p.role, p.status, p.status_updated_at,
+                  (SELECT count(*) FROM task t WHERE t.assignee_type = 'HUMAN' AND t.assignee_id = p.id AND t.status NOT IN ('DONE','CANCELLED') AND """
+                + Auth.scope("t.project_id") + """
+                ) AS assigned_open,
+                  (SELECT count(*) FROM task t WHERE t.reviewer_id = p.id AND t.status = 'REVIEW' AND """ + Auth.scope("t.project_id") + """
+                ) AS review_queue
+                FROM principal p WHERE p.kind = 'HUMAN' ORDER BY p.name""");
+    }
 
 }

@@ -12,12 +12,17 @@ import java.util.Map;
 public class OverviewService {
     private final Db db;
     private final TaskService tasks;
+    private final PolicyService policies;
+    private final BudgetService budgets;
 
-    public OverviewService(Db db, TaskService tasks) {
+    public OverviewService(Db db, TaskService tasks, PolicyService policies, BudgetService budgets) {
+        this.policies = policies;
+        this.budgets = budgets;
         this.db = db;
         this.tasks = tasks;
     }
 
+    @SuppressWarnings("unchecked")
     public Map<String, Object> overview() {
         Map<String, Object> o = new LinkedHashMap<>();
         // all aggregates are restricted to the caller's visible projects
@@ -46,6 +51,12 @@ public class OverviewService {
                   (SELECT count(*) FROM task t WHERE t.project_id = p.id AND t.status = 'DONE') AS task_done,
                   (SELECT count(*) FROM task t WHERE t.project_id = p.id AND t.status IN ('BLOCKED','FAILED','WAITING_APPROVAL','WAITING_INPUT')) AS task_attention,
                   (SELECT count(*) FROM agent_session s WHERE s.project_id = p.id AND s.status <> 'ENDED') AS sessions_active,
+                  (SELECT count(*) FROM task t WHERE t.project_id = p.id AND t.status = 'RUNNING') AS task_running,
+                  (SELECT count(*) FROM task t WHERE t.project_id = p.id AND t.status IN ('BLOCKED','WAITING_APPROVAL','WAITING_INPUT')) AS task_blocked,
+                  (SELECT count(*) FROM task t WHERE t.project_id = p.id AND t.status = 'VERIFYING') AS task_verifying,
+                  (SELECT count(*) FROM task t WHERE t.project_id = p.id AND t.status = 'REVIEW') AS task_review,
+                  (SELECT count(*) FROM task_run r WHERE r.project_id = p.id AND r.status = 'RUNNING') AS runs_active,
+                  (SELECT max(e.received_at) FROM event e WHERE e.project_id = p.id) AS last_event_at,
                   (SELECT json_agg(json_build_object('id', t.id, 'key', t.key, 'title', t.title, 'status', t.status,
                        'assignee', CASE t.assignee_type WHEN 'AGENT' THEN (SELECT a.name FROM agent_instance a WHERE a.id = t.assignee_id)
                                                         WHEN 'HUMAN' THEN (SELECT u.name FROM principal u WHERE u.id = t.assignee_id) END)
@@ -53,6 +64,33 @@ public class OverviewService {
                      FROM task t WHERE t.project_id = p.id AND t.status IN ('RUNNING','WAITING_APPROVAL','WAITING_INPUT','BLOCKED','REVIEW')) AS current_tasks
                 FROM project p WHERE p.status = 'ACTIVE' AND """ + Auth.scope("p.id") + """
                 ORDER BY p.updated_at DESC"""));
+        // budget state per visible project (from the effective policy; unknown when none configured)
+        for (Map<String, Object> p : (List<Map<String, Object>>) o.get("projects")) {
+            Map<String, Object> b = budgets.status("PROJECT", (String) p.get("id"), policies.effective((String) p.get("id"), null).at("budget"));
+            p.put("budget", b);
+        }
+        o.put("runningRuns", db.list("""
+                SELECT r.id, r.attempt_no, r.control_level, r.control_channel, r.cancel_requested_at, r.cancel_reason, r.started_at, r.model, r.tool_calls,
+                  t.id AS task_id, t.key AS task_key, t.title, p.key AS project_key, a.name AS agent_name, s.liveness, s.last_heartbeat_at, s.last_activity_at,
+                  (SELECT sum(cost_amount) FROM token_usage u WHERE u.run_id = r.id) AS cost_amount,
+                  (SELECT min(currency) FROM token_usage u WHERE u.run_id = r.id AND cost_amount IS NOT NULL) AS currency,
+                  (SELECT count(*) FROM token_usage u WHERE u.run_id = r.id AND cost_status = 'UNPRICED') AS unpriced_records
+                FROM task_run r JOIN task t ON t.id = r.task_id JOIN project p ON p.id = r.project_id
+                LEFT JOIN agent_instance a ON a.id = r.agent_id LEFT JOIN agent_session s ON s.id = r.session_id
+                WHERE r.status = 'RUNNING' AND """ + Auth.scope("r.project_id") + """
+                ORDER BY r.started_at"""));
+        int maxQueue = policies.effective(null, null).intAt("review.maxQueuePerReviewer", 5);
+        o.put("reviewLoad", db.list("""
+                SELECT coalesce(pr.name, '(unassigned reviewer)') AS reviewer, pr.status AS reviewer_status, count(*) AS queue,
+                  min(t.updated_at) AS oldest
+                FROM task t LEFT JOIN principal pr ON pr.id = t.reviewer_id
+                WHERE t.status = 'REVIEW' AND """ + Auth.scope("t.project_id") + """
+                GROUP BY 1, 2 ORDER BY 3 DESC"""));
+        o.put("reviewQueueLimit", maxQueue);
+        o.put("recentVerifications", db.list("""
+                SELECT v.id, v.kind, v.status, v.provenance, v.summary, v.created_at, t.key AS task_key, t.id AS task_id, pr.key AS project_key
+                FROM verification v JOIN task t ON t.id = v.task_id JOIN project pr ON pr.id = v.project_id
+                WHERE """ + Auth.scope("v.project_id") + " ORDER BY v.created_at DESC LIMIT 8"));
         o.put("recentCompleted", db.list("""
                 SELECT t.id, t.key, t.title, t.completed_at, p.key AS project_key FROM task t JOIN project p ON p.id = t.project_id
                 WHERE t.status = 'DONE' AND """ + Auth.scope("t.project_id") + """

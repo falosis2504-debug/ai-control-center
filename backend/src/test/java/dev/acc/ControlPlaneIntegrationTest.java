@@ -23,6 +23,7 @@ class ControlPlaneIntegrationTest extends IntegrationTestBase {
     @Autowired LivenessMonitor liveness;
     @Autowired ToolService tools;
     @Autowired UsageService usage;
+    @Autowired VerificationService verifications;
 
     String projectId, projectKey, agentA, agentB, sessA, sessB;
 
@@ -55,7 +56,7 @@ class ControlPlaneIntegrationTest extends IntegrationTestBase {
 
     @Test
     void leaseFencingPreventsStaleHolderAfterTakeover() {
-        String t = task("lease test", "checklist", List.of("x"));
+        String t = task("lease test", "checklist", List.of("x"), "type", "CHORE");
         String tokA = claim(t, agentA, sessA);
         assertThat(claim(t, agentA, sessA)).as("re-claim is idempotent").isEqualTo(tokA);
         assertThat(code(() -> claim(t, agentB, sessB))).isEqualTo("ALREADY_CLAIMED");
@@ -82,7 +83,7 @@ class ControlPlaneIntegrationTest extends IntegrationTestBase {
 
     @Test
     void dependenciesGateClaimsAndAutoUnblock() {
-        String a = task("dep A");
+        String a = task("dep A", "type", "CHORE");
         String b = (String) tasks.create(in("projectId", projectId, "title", "dep B", "dependsOn", List.of(a))).get("id");
         assertThat(code(() -> claim(b, agentB, sessB))).isEqualTo("DEPENDENCY_NOT_MET");
         assertThat(code(() -> tasks.setDependency(a, b, true))).isEqualTo("DEPENDENCY_CYCLE");
@@ -93,17 +94,52 @@ class ControlPlaneIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    void completionRequiresChecklistEvidenceAndHumanReview() {
-        String t = task("review me", "checklist", List.of("impl", "tests"), "requiresReview", true);
+    void completionIsGatedByObservedVerificationAndHumanReview() {
+        String t = task("review me", "checklist", List.of("impl", "tests"), "requiresReview", true);   // FEATURE -> requires TEST
         String tok = claim(t, agentA, sessA);
         as(TestAuth.AGENT, () -> tasks.start(in("taskId", t, "leaseToken", tok)));
         assertThat(code(() -> as(TestAuth.AGENT, () -> tasks.complete(in("taskId", t, "leaseToken", tok))))).isEqualTo("CHECKLIST_INCOMPLETE");
         Map<String, Object> p = as(TestAuth.AGENT, () -> tasks.progress(in("taskId", t, "leaseToken", tok, "checklistDone", List.of("impl"), "reportedProgress", 90)));
         assertThat(get(p, "progress").toString()).contains("percent=50").contains("CHECKLIST");   // evidence beats self-report
         as(TestAuth.AGENT, () -> tasks.progress(in("taskId", t, "leaseToken", tok, "checklistDone", List.of("tests"))));
-        assertThat(as(TestAuth.AGENT, () -> tasks.complete(in("taskId", t, "leaseToken", tok))).get("status")).isEqualTo("REVIEW");
-        assertThat(code(() -> as(TestAuth.AGENT, () -> tasks.complete(in("taskId", t, "leaseToken", tok))))).isEqualTo("REVIEW_REQUIRES_HUMAN");
-        assertThat(tasks.complete(in("taskId", t)).get("status")).isEqualTo("DONE");   // human operator accepts
+        // the agent says "done" and even claims its tests passed: that is a report, not a verification
+        var done = as(TestAuth.AGENT, () -> tasks.complete(in("taskId", t, "leaseToken", tok, "testResult", Map.of("passed", 12, "failed", 0))));
+        assertThat(done.get("status")).isEqualTo("VERIFYING");
+        assertThat(done.get("phase")).isEqualTo("VERIFYING");
+        assertThat(((Map<?, ?>) done.get("completionGate")).get("missing").toString()).contains("TEST").contains("REVIEW");
+        assertThat(db.scalar(String.class, "SELECT status FROM task_run WHERE task_id = ?", t)).isEqualTo("COMPLETED");
+        // an agent cannot fake an OBSERVED result by claiming it
+        var claimed = as(TestAuth.AGENT, () -> verifications.record(in("taskId", t, "kind", "TEST", "status", "PASSED", "provenance", "OBSERVED")));
+        assertThat(claimed.get("provenance")).isEqualTo("REPORTED");
+        assertThat(db.scalar(String.class, "SELECT status FROM task WHERE id = ?", t)).isEqualTo("VERIFYING");
+        // a failing observed run sends it back for rework with the failure as next action
+        as(TestAuth.AGENT, () -> verifications.record(in("taskId", t, "kind", "TEST", "status", "FAILED", "provenance", "OBSERVED", "source", "acc-verify", "summary", "2 failed")));
+        assertThat(db.scalar(String.class, "SELECT status FROM task WHERE id = ?", t)).isEqualTo("READY");
+        assertThat(db.scalar(String.class, "SELECT next_action FROM task WHERE id = ?", t)).contains("TEST").contains("2 failed");
+        // second attempt: retry_of/resume link, observed pass -> REVIEW; agents cannot review
+        String tok2 = claim(t, agentA, sessA);
+        var run2 = db.one("SELECT * FROM task_run WHERE task_id = ? AND status = 'RUNNING'", t).orElseThrow();
+        assertThat(run2.get("attemptNo")).isEqualTo(2);
+        assertThat(run2.get("resumeOf")).isNotNull();
+        as(TestAuth.AGENT, () -> tasks.start(in("taskId", t, "leaseToken", tok2)));
+        as(TestAuth.AGENT, () -> tasks.complete(in("taskId", t, "leaseToken", tok2)));
+        as(TestAuth.AGENT, () -> verifications.record(in("taskId", t, "kind", "TEST", "status", "PASSED", "provenance", "OBSERVED", "source", "acc-verify", "exitCode", 0)));
+        assertThat(db.scalar(String.class, "SELECT status FROM task WHERE id = ?", t)).isEqualTo("REVIEW");
+        assertThat(code(() -> as(TestAuth.AGENT, () -> tasks.complete(in("taskId", t, "leaseToken", tok2))))).isEqualTo("REVIEW_REQUIRES_HUMAN");
+        assertThat(code(() -> as(TestAuth.AGENT, () -> verifications.record(in("taskId", t, "kind", "REVIEW", "status", "PASSED"))))).isEqualTo("FORBIDDEN");
+        assertThat(tasks.complete(in("taskId", t, "summary", "looks good")).get("status")).isEqualTo("DONE");   // human reviewer
+        assertThat(db.scalar(Integer.class, "SELECT count(*) FROM task_run WHERE task_id = ?", t)).as("attempts are kept, not overwritten").isEqualTo(2);
+        assertThat(db.scalar(Integer.class, "SELECT count(*) FROM audit_log WHERE task_id = ? AND action = 'review.passed'", t)).isEqualTo(1);
+    }
+
+    @Test
+    void manualDoneRequiresVerificationOrAuditedForce() {
+        String t = task("manual", "type", "FEATURE");
+        tasks.transition(t, "RUNNING", null, null);
+        assertThat(code(() -> tasks.transition(t, "DONE", null, null))).isEqualTo("VERIFICATION_REQUIRED");
+        assertThat(code(() -> tasks.transition(t, "DONE", null, null, true))).as("force needs a reason").isEqualTo("VERIFICATION_REQUIRED");
+        assertThat(tasks.transition(t, "DONE", "verified manually on staging", null, true).get("status")).isEqualTo("DONE");
+        assertThat(db.scalar(Integer.class, "SELECT count(*) FROM audit_log WHERE task_id = ? AND action = 'task.done.forced'", t)).isEqualTo(1);
     }
 
     @Test

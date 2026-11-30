@@ -221,7 +221,8 @@ public class ContextService {
         db.update("""
                 INSERT INTO handoff(id, project_id, task_id, from_agent_id, from_session_id, to_agent_id, package)
                 VALUES (?,?,?,?,?,?,?::jsonb)""", id, t.get("projectId"), taskId, in.str("agentId"), in.str("sessionId"), in.str("toAgentId"), json);
-        // release lease; task goes back to READY (or ASSIGNED to the named receiver)
+        // the attempt ends as HANDED_OFF (next attempt links via resume_of); lease released
+        tasks.endActiveRun(taskId, "HANDED_OFF", "handoff " + id);
         tasks.releaseLease(taskId);
         String to = in.str("toAgentId");
         db.update("UPDATE task SET assignee_type = ?, assignee_id = ?, lease_epoch = lease_epoch + 1, updated_at = now(), version = version + 1 WHERE id = ?",

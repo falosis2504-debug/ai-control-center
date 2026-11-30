@@ -21,8 +21,10 @@ public class ApprovalService {
     private final EventStore events;
     private final ProjectService projects;
     private final TaskService tasks;
+    private final AuditService audit;
 
-    public ApprovalService(Db db, EventStore events, ProjectService projects, TaskService tasks) {
+    public ApprovalService(Db db, EventStore events, ProjectService projects, TaskService tasks, AuditService audit) {
+        this.audit = audit;
         this.db = db;
         this.events = events;
         this.projects = projects;
@@ -85,6 +87,8 @@ public class ApprovalService {
         }
         events.record("approval.resolved", (String) a.get("projectId"), (String) a.get("agentId"), (String) a.get("sessionId"), taskId,
                 Map.of("approvalId", id, "decision", decision, "option", String.valueOf(in.str("option")), "resolvedBy", me.id()));
+        audit.record("approval." + decision.toLowerCase(), "approval", id, (String) a.get("projectId"), taskId,
+                Map.of("kind", a.get("kind"), "title", a.get("title"), "option", String.valueOf(in.str("option"))));
         return get(id);
     }
 

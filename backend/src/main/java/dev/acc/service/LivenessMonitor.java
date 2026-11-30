@@ -20,8 +20,10 @@ public class LivenessMonitor {
     private final Db db;
     private final EventStore events;
     private final SettingsService settings;
+    private final RunService runs;
 
-    public LivenessMonitor(Db db, EventStore events, SettingsService settings) {
+    public LivenessMonitor(Db db, EventStore events, SettingsService settings, RunService runs) {
+        this.runs = runs;
         this.db = db;
         this.events = events;
         this.settings = settings;
@@ -59,6 +61,8 @@ public class LivenessMonitor {
                     (String) e.get("projectId"), (String) e.get("holderAgentId"), (String) e.get("holderSessionId"), (String) e.get("taskId"),
                     java.time.Instant.now(), "liveness-monitor", "INFERRED", Map.of("action", "task is reclaimable; not failed")));
         }
+        int limited = runs.sweepLimits();
+        if (limited > 0) log.info("limits: {} run(s) exceeded maxRunSeconds -> cancel requested", limited);
         if (!changed.isEmpty() || !expired.isEmpty()) log.info("liveness: {} session transitions, {} leases expired", changed.size(), expired.size());
     }
 

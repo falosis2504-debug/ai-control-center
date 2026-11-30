@@ -140,6 +140,8 @@ public class ProjectService {
                 ON CONFLICT (project_id, principal_id) DO UPDATE SET role = EXCLUDED.role""", id, principalId, role == null ? "MEMBER" : role);
         else db.update("DELETE FROM project_member WHERE project_id = ? AND principal_id = ?", id, principalId);
         events.record("project.member." + (add ? "added" : "removed"), id, null, null, null, Map.of("principalId", principalId));
+        db.update("INSERT INTO audit_log(principal_id, role, action, target_type, target_id, project_id) VALUES (?,?,?,?,?,?)",
+                Auth.current().id(), Auth.current().role(), "project.member." + (add ? "add" : "remove"), "principal", principalId, id);
         return members(id);
     }
 

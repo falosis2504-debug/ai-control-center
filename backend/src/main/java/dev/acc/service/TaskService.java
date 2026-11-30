@@ -29,7 +29,15 @@ public class TaskService {
                  WHERE d.task_id = t.id AND dt.status <> 'DONE') AS unmet_dependencies,
               (SELECT count(*) FROM approval_request a WHERE a.task_id = t.id AND a.status = 'PENDING') AS pending_approvals,
               (SELECT count(*) FROM task_session ts JOIN agent_session s ON s.id = ts.session_id
-                 WHERE ts.task_id = t.id AND ts.unlinked_at IS NULL AND s.status <> 'ENDED') AS active_sessions
+                 WHERE ts.task_id = t.id AND ts.unlinked_at IS NULL AND s.status <> 'ENDED') AS active_sessions,
+              (SELECT name FROM principal o WHERE o.id = t.owner_id) AS owner_name,
+              (SELECT name FROM principal r WHERE r.id = t.reviewer_id) AS reviewer_name,
+              (SELECT count(*) FROM task_run x WHERE x.task_id = t.id) AS attempts,
+              (SELECT json_build_object('id', r.id, 'attempt', r.attempt_no, 'controlLevel', r.control_level, 'channel', r.control_channel,
+                      'cancelRequestedAt', r.cancel_requested_at, 'cancelReason', r.cancel_reason, 'startedAt', r.started_at, 'model', r.model)
+                 FROM task_run r WHERE r.task_id = t.id AND r.status = 'RUNNING') AS active_run,
+              (SELECT json_build_object('kind', v.kind, 'status', v.status, 'provenance', v.provenance, 'at', v.created_at)
+                 FROM verification v WHERE v.task_id = t.id ORDER BY v.created_at DESC LIMIT 1) AS last_verification
             FROM task t JOIN project p ON p.id = t.project_id
             LEFT JOIN task_lease l ON l.task_id = t.id
             """;
@@ -40,9 +48,15 @@ public class TaskService {
     private final AgentService agents;
     private final SettingsService settings;
     private final ConflictService conflicts;
+    private final RunService runs;
+    private final VerificationService verifications;
+    private final AuditService audit;
 
     public TaskService(Db db, EventStore events, ProjectService projects, AgentService agents, SettingsService settings,
-                       ConflictService conflicts) {
+                       ConflictService conflicts, RunService runs, VerificationService verifications, AuditService audit) {
+        this.runs = runs;
+        this.verifications = verifications;
+        this.audit = audit;
         this.db = db;
         this.events = events;
         this.projects = projects;
@@ -103,6 +117,27 @@ public class TaskService {
         t.put("decisions", db.list("SELECT * FROM decision_record WHERE task_id = ? ORDER BY number", id));
         t.put("skills", db.list("SELECT * FROM skill_execution WHERE task_id = ? ORDER BY created_at DESC", id));
         t.put("events", db.list("SELECT * FROM event WHERE task_id = ? ORDER BY seq DESC LIMIT 100", id));
+        t.put("runs", runs.runsForTask(id));
+        t.put("verifications", verifications.forTask(id));
+        Map<String, Object> raw = db.one("SELECT * FROM task WHERE id = ?", id).orElseThrow();
+        PolicyService.Effective pol = runs.policyFor(raw);
+        Map<String, Object> gate = new LinkedHashMap<>();
+        gate.put("requirements", verifications.requirements(raw, pol));
+        gate.put("missing", verifications.missing(raw, pol));
+        gate.put("acceptReported", pol.at("completion.acceptReported") != null && pol.at("completion.acceptReported").asBoolean());
+        t.put("completionGate", gate);
+        Map<String, Object> pinfo = new LinkedHashMap<>();
+        pinfo.put("refs", pol.refs());
+        pinfo.put("limits", pol.at("limits"));
+        pinfo.put("allowedModels", runs.allowedModels(pol, (String) raw.get("risk")));
+        t.put("policy", pinfo);
+        t.put("budget", Map.of("project", runs.budgetsStatus("PROJECT", (String) raw.get("projectId"), pol.at("budget")),
+                "task", runs.budgetsStatus("TASK", id, pol.at("taskBudget"))));
+        t.put("costs", db.list("""
+                SELECT usage_kind, currency, cost_status, sum(cost_amount) AS amount, sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
+                  sum(cache_read_tokens) AS cache_read_tokens, sum(cache_write_tokens) AS cache_write_tokens, count(*) AS records
+                FROM token_usage WHERE task_id = ? GROUP BY usage_kind, currency, cost_status""", id));
+        t.put("controls", controls(t));
         return t;
     }
 
@@ -123,6 +158,42 @@ public class TaskService {
         progress.put("done", done);
         progress.put("total", total);
         t.put("progress", progress);
+        String st = (String) t.get("status");
+        t.put("phase", PHASE.getOrDefault(st, st));
+        // who acts next, derived from status + explicit assignments only
+        t.put("nextActor", switch (st == null ? "" : st) {
+            case "REVIEW" -> t.get("reviewerName") != null ? "reviewer: " + t.get("reviewerName") : "any reviewer";
+            case "WAITING_APPROVAL", "WAITING_INPUT" -> "human (approval)";
+            case "VERIFYING" -> "verification (acc verify / CI)";
+            case "BLOCKED", "FAILED" -> t.get("ownerName") != null ? "owner: " + t.get("ownerName") : "operator";
+            case "READY", "BACKLOG" -> "any agent";
+            default -> t.get("assigneeName") != null ? String.valueOf(t.get("assigneeName")) : "-";
+        });
+    }
+
+    /** Display phases (8 user-facing meanings) mapped onto the existing, finer status model. */
+    static final Map<String, String> PHASE = Map.ofEntries(
+            Map.entry("BACKLOG", "WAITING"), Map.entry("READY", "WAITING"), Map.entry("ASSIGNED", "WAITING"),
+            Map.entry("RUNNING", "RUNNING"), Map.entry("BLOCKED", "BLOCKED"), Map.entry("WAITING_APPROVAL", "BLOCKED"),
+            Map.entry("WAITING_INPUT", "BLOCKED"), Map.entry("VERIFYING", "VERIFYING"), Map.entry("REVIEW", "REVIEW"),
+            Map.entry("DONE", "DONE"), Map.entry("FAILED", "FAILED"), Map.entry("CANCELLED", "CANCELLED"));
+
+    /** Only controls the system can actually carry out are offered. */
+    @SuppressWarnings("unchecked")
+    Map<String, Object> controls(Map<String, Object> t) {
+        String st = (String) t.get("status");
+        Map<String, Object> run = t.get("activeRun") instanceof com.fasterxml.jackson.databind.JsonNode n && !n.isNull()
+                ? db.mapper().convertValue(n, Map.class) : null;
+        Map<String, Object> c = new LinkedHashMap<>();
+        c.put("cancel", !TaskStateMachine.TERMINAL.contains(st));
+        c.put("stop", run != null && run.get("cancelRequestedAt") == null);
+        c.put("stopEnforced", run != null && "CONTROLLED".equals(run.get("controlLevel")));
+        c.put("retry", "FAILED".equals(st));
+        c.put("resume", "BLOCKED".equals(st) || "CANCELLED".equals(st));
+        c.put("note", run == null ? null : "CONTROLLED".equals(run.get("controlLevel"))
+                ? "Stop is delivered to the executor (" + run.get("channel") + ") and confirmed only when observed."
+                : "Observe-only attempt: a stop request is recorded but cannot be enforced on the executor.");
+        return c;
     }
 
     public String resolveId(String idOrKey) {
@@ -152,14 +223,22 @@ public class TaskService {
         String assigneeId = in.str("assigneeId");
         if (!"NONE".equals(assigneeType) && assigneeId == null) throw ApiException.bad("assigneeId required with assigneeType");
         if (!"NONE".equals(assigneeType) && Set.of("BACKLOG", "READY").contains(status)) status = "ASSIGNED";
+        String ownerId = in.str("ownerId", me.isHuman() ? me.id() : null);
+        String reviewerId = in.str("reviewerId");
+        requireHuman(ownerId, "ownerId");
+        requireHuman(reviewerId, "reviewerId");
+        if (in.has("policyOverrides") && !me.isOperator())
+            throw ApiException.forbidden("FORBIDDEN", "Only operators can set task policy overrides (budgets/limits)");
         db.update("""
                 INSERT INTO task(id, project_id, key, title, description, type, priority, status, assignee_type, assignee_id,
-                  milestone_id, expected_output, acceptance_criteria, requires_review, planned_files, next_action, created_by)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?)""",
-                id, projectId, key, title, in.str("description"), in.str("type", "FEATURE"),
+                  milestone_id, expected_output, acceptance_criteria, requires_review, planned_files, next_action, created_by,
+                  owner_id, reviewer_id, risk, policy_overrides)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?::jsonb)""",
+                id, projectId, key, title, in.str("description"), in.str("type", "FEATURE").toUpperCase(),
                 in.oneOf("priority", "P2", "P0", "P1", "P2", "P3"), status, assigneeType, assigneeId,
-                in.str("milestoneId"), in.str("expectedOutput"), in.str("acceptanceCriteria"), in.bool("requiresReview", false),
-                db.json(in.strings("plannedFiles")), in.str("nextAction"), me.id());
+                in.str("milestoneId"), in.str("expectedOutput"), in.str("acceptanceCriteria"), in.bool("requiresReview", reviewerId != null),
+                db.json(in.strings("plannedFiles")), in.str("nextAction"), me.id(), ownerId, reviewerId,
+                in.oneOf("risk", "MEDIUM", "LOW", "MEDIUM", "HIGH"), db.json(in.json("policyOverrides") == null ? Map.of() : in.json("policyOverrides")));
         int i = 0;
         for (String item : in.strings("checklist")) addChecklistRow(id, item, i++);
         for (String dep : in.strings("dependsOn")) addDependency(id, resolveId(dep));
@@ -176,6 +255,12 @@ public class TaskService {
         return out;
     }
 
+    private void requireHuman(String principalId, String field) {
+        if (principalId == null) return;
+        var p = db.one("SELECT kind FROM principal WHERE id = ?", principalId).orElseThrow(() -> ApiException.bad(field + ": unknown principal"));
+        if (!"HUMAN".equals(p.get("kind"))) throw ApiException.bad(field + " must be a human principal");
+    }
+
     @Transactional
     public Map<String, Object> update(String idOrKey, In in) {
         Auth.requireWrite();
@@ -184,6 +269,10 @@ public class TaskService {
         Auth.checkProject((String) t.get("projectId"));
         Integer expected = in.integer("version");
         if (expected == null) throw ApiException.bad("'version' is required (optimistic locking)");
+        requireHuman(in.str("ownerId"), "ownerId");
+        requireHuman(in.str("reviewerId"), "reviewerId");
+        if ((in.has("policyOverrides") || in.has("ownerId") || in.has("reviewerId")) && !Auth.current().isOperator())
+            throw ApiException.forbidden("FORBIDDEN", "Only operators change owner, reviewer or policy overrides");
         if (!expected.equals(t.get("version")))
             throw ApiException.conflict("VERSION_CONFLICT", "Task changed since you loaded it", Map.of("currentVersion", t.get("version")));
         db.update("""
@@ -191,12 +280,18 @@ public class TaskService {
                   priority = coalesce(?, priority), expected_output = coalesce(?, expected_output),
                   acceptance_criteria = coalesce(?, acceptance_criteria), next_action = coalesce(?, next_action),
                   requires_review = coalesce(?, requires_review), milestone_id = coalesce(?, milestone_id),
-                  planned_files = coalesce(?::jsonb, planned_files), version = version + 1, updated_at = now()
+                  planned_files = coalesce(?::jsonb, planned_files), owner_id = coalesce(?, owner_id), reviewer_id = coalesce(?, reviewer_id),
+                  risk = coalesce(?, risk), policy_overrides = coalesce(?::jsonb, policy_overrides), version = version + 1, updated_at = now()
                 WHERE id = ?""",
                 in.str("title"), in.str("description"), in.str("type"), in.oneOf("priority", null, "P0", "P1", "P2", "P3"),
                 in.str("expectedOutput"), in.str("acceptanceCriteria"), in.str("nextAction"), in.bool("requiresReview"),
-                in.str("milestoneId"), in.has("plannedFiles") ? db.json(in.strings("plannedFiles")) : null, id);
+                in.str("milestoneId"), in.has("plannedFiles") ? db.json(in.strings("plannedFiles")) : null,
+                in.str("ownerId"), in.str("reviewerId"), in.oneOf("risk", null, "LOW", "MEDIUM", "HIGH"),
+                in.has("policyOverrides") ? db.json(in.json("policyOverrides")) : null, id);
         events.record("task.updated", (String) t.get("projectId"), null, null, id, in.node());
+        if (in.has("ownerId") || in.has("reviewerId") || in.has("policyOverrides"))
+            audit.record("task.accountability", "task", id, (String) t.get("projectId"), id,
+                    Map.of("ownerId", String.valueOf(in.str("ownerId")), "reviewerId", String.valueOf(in.str("reviewerId")), "overrides", in.has("policyOverrides")));
         if (in.has("status") && !in.str("status").equals(t.get("status"))) transition(id, in.str("status"), in.str("reason"), null);
         return get(id);
     }
@@ -204,6 +299,11 @@ public class TaskService {
     /** Generic status change (UI / operator). Agents use the specific tools which also enforce leases. */
     @Transactional
     public Map<String, Object> transition(String idOrKey, String to, String reason, String leaseToken) {
+        return transition(idOrKey, to, reason, leaseToken, false);
+    }
+
+    @Transactional
+    public Map<String, Object> transition(String idOrKey, String to, String reason, String leaseToken, boolean force) {
         Principal me = Auth.requireWrite();
         String id = resolveId(idOrKey);
         Map<String, Object> t = lock(id);
@@ -215,9 +315,25 @@ public class TaskService {
         if (TaskStateMachine.requiresOperator(from, to) && !me.isOperator())
             throw ApiException.forbidden("FORBIDDEN", "Only an operator can " + (TaskStateMachine.TERMINAL.contains(from) ? "reopen" : "cancel") + " a task");
         if (me.isAgent()) checkLease(t, leaseToken);
-        if ("DONE".equals(to)) requireChecklistComplete(id, me);
+        if ("DONE".equals(to)) {
+            requireChecklistComplete(id, me);
+            List<String> missing = verifications.missing(t, runs.policyFor(t));
+            if (!missing.isEmpty()) {
+                if (!force || !me.isOperator() || reason == null || reason.isBlank())
+                    throw ApiException.conflict("VERIFICATION_REQUIRED", "Unverified completion requirements: " + missing
+                            + " (an operator may force with a reason; it is audited)", Map.of("missing", missing));
+                audit.record("task.done.forced", "task", id, (String) t.get("projectId"), id, Map.of("missing", missing, "reason", reason));
+            }
+        }
+        if ("CANCELLED".equals(to)) runs.active(id).ifPresent(r -> runs.requestCancel((String) r.get("id"), "TASK_CANCELLED", me.id()));
+        if (me.isHuman()) audit.record("task.transition", "task", id, (String) t.get("projectId"), id,
+                Map.of("from", t.get("status"), "to", to, "reason", String.valueOf(reason)));
         setStatus(t, to, reason);
-        if (Set.of("DONE", "FAILED", "CANCELLED", "READY", "BACKLOG").contains(to)) releaseLease(id);
+        if (Set.of("DONE", "FAILED", "CANCELLED", "READY", "BACKLOG").contains(to)) {
+            if (!"CANCELLED".equals(to))
+                runs.endActive(id, "DONE".equals(to) ? "COMPLETED" : "FAILED".equals(to) ? "FAILED" : "RELEASED", "operator transition to " + to);
+            releaseLease(id);
+        }
         return get(id);
     }
 
@@ -378,12 +494,21 @@ public class TaskService {
                 db.update("UPDATE task_lease SET expires_at = now() + make_interval(secs => ?), renewed_at = now(), holder_session_id = coalesce(?, holder_session_id) WHERE task_id = ?",
                         ttl, sessionId, id);
                 agents.linkTask(id, sessionId);
+                if (runs.active(id).isEmpty())   // lease taken before attempts existed (pre-V5 data)
+                    runs.start(t, agentId, sessionId, in.str("model"), ((Number) lease.get().get("epoch")).intValue(), runs.policyFor(t));
                 return claimResult(id, (String) lease.get().get("leaseToken"), false);
             }
             throw ApiException.conflict("ALREADY_CLAIMED", "Task is leased by another agent",
                     Map.of("holderAgentId", lease.get().get("holderAgentId"), "expiresAt", lease.get().get("expiresAt")));
         }
         String previousHolder = lease.map(l -> (String) l.get("holderAgentId")).orElse(null);
+        // policy preflight (concurrency, attempts, model, budget reservation); an expired previous attempt is closed first
+        PolicyService.Effective pol = runs.policyFor(t);
+        String model = in.str("model");
+        if (model == null && sessionId != null)
+            model = db.scalar(String.class, "SELECT a.model FROM agent_session s JOIN agent_instance a ON a.id = s.agent_id WHERE s.id = ?", sessionId);
+        runs.active(id).ifPresent(r -> runs.end((String) r.get("id"), "ABANDONED", "LEASE_EXPIRED_TAKEOVER"));
+        runs.preflight(t, agentId, model, pol);
         int epoch = ((Number) t.get("leaseEpoch")).intValue() + 1;
         String token = epoch + "." + Ids.secret(12);
         db.update("""
@@ -400,8 +525,10 @@ public class TaskService {
                 WHERE id = ?""", agentId, epoch, newStatus, id);
         if (!agentId.equals(t.get("assigneeId"))) recordAssignment(id, "AGENT", agentId, Auth.current().id(), reassigned ? "takeover" : "claim");
         agents.linkTask(id, sessionId);
+        Map<String, Object> run = runs.start(t, agentId, sessionId, model, epoch, pol);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("agentId", agentId);
+        payload.put("runId", run.get("id"));
         payload.put("epoch", epoch);
         payload.put("previousHolder", previousHolder);
         events.append(new EventStore.Envelope(Ids.next("evt"), reassigned ? "task.reassigned" : "task.assigned", EventStore.SCHEMA_VERSION,
@@ -413,6 +540,12 @@ public class TaskService {
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("acquired", acquired);
         r.put("leaseToken", token);
+        runs.active(id).ifPresent(run -> {
+            r.put("runId", run.get("id"));
+            r.put("attempt", run.get("attemptNo"));
+            r.put("controlLevel", run.get("controlLevel"));
+            if (run.get("resumeContext") != null) r.put("resumeContext", run.get("resumeContext"));
+        });
         r.put("leaseExpiresAt", db.scalar(java.sql.Timestamp.class, "SELECT expires_at FROM task_lease WHERE task_id = ?", id).toInstant());
         r.put("task", get(id));
         return r;
@@ -433,6 +566,8 @@ public class TaskService {
         }
     }
 
+    void endActiveRun(String taskId, String status, String reason) { runs.endActive(taskId, status, reason); }
+
     void releaseLease(String taskId) {
         db.update("DELETE FROM task_lease WHERE task_id = ?", taskId);
         db.update("UPDATE file_reservation SET released_at = now() WHERE task_id = ? AND released_at IS NULL", taskId);
@@ -449,6 +584,11 @@ public class TaskService {
             setStatus(t, "RUNNING", null);
         }
         agents.linkTask(id, in.str("sessionId"));
+        if (runs.active(id).isEmpty()) {
+            var l = db.one("SELECT * FROM task_lease WHERE task_id = ?", id);
+            if (l.isPresent()) runs.start(t, (String) l.get().get("holderAgentId"), in.str("sessionId", (String) l.get().get("holderSessionId")), null,
+                    ((Number) l.get().get("epoch")).intValue(), runs.policyFor(t));
+        }
         return get(id);
     }
 
@@ -505,19 +645,28 @@ public class TaskService {
         return get(id);
     }
 
+    /**
+     * Agent completion is a claim, not a verdict: the checklist must be done, the attempt ends COMPLETED, and the task
+     * moves to VERIFYING / REVIEW / DONE depending on which completion requirements are already verified.
+     * A human reviewer calling this on a REVIEW/VERIFYING task records a REVIEW verdict instead.
+     */
     @Transactional
     public Map<String, Object> complete(In in) {
         Principal me = Auth.requireWrite();
         String id = resolveId(in.req("taskId"));
         Map<String, Object> t = lock(id);
-        checkLease(t, in.str("leaseToken"));
         String status = (String) t.get("status");
-        boolean review = Boolean.TRUE.equals(t.get("requiresReview")) && !"REVIEW".equals(status);
-        if ("REVIEW".equals(status) && !me.isOperator())
-            throw ApiException.forbidden("REVIEW_REQUIRES_HUMAN", "Task is in REVIEW; a human operator must accept it");
-        String to = review ? "REVIEW" : "DONE";
-        if (!TaskStateMachine.allowed(status, to))
-            throw ApiException.conflict("INVALID_TRANSITION", status + " -> " + to + " (start the task first)");
+        if ("REVIEW".equals(status) || "VERIFYING".equals(status)) {
+            if (!me.isHuman() || !me.isReviewer())
+                throw ApiException.forbidden("REVIEW_REQUIRES_HUMAN", "Task is in " + status + "; completion requires verification / a human reviewer");
+            Map<String, Object> rv = new LinkedHashMap<>();
+            rv.put("taskId", id); rv.put("kind", "REVIEW"); rv.put("status", "PASSED"); rv.put("summary", in.str("summary", "accepted"));
+            verifications.record(In.of(db.mapper().valueToTree(rv)));
+            return get(id);
+        }
+        checkLease(t, in.str("leaseToken"));
+        if (!TaskStateMachine.allowed(status, "VERIFYING") && !TaskStateMachine.allowed(status, "DONE"))
+            throw ApiException.conflict("INVALID_TRANSITION", status + " -> completion (start the task first)");
         requireChecklistComplete(id, me);
         List<String> changed = in.strings("changedFiles");
         db.update("""
@@ -526,8 +675,26 @@ public class TaskService {
                     ELSE (SELECT coalesce(jsonb_agg(DISTINCT x), '[]'::jsonb) FROM jsonb_array_elements(changed_files || ?::jsonb) x) END
                 WHERE id = ?""", in.json("testResult") == null ? null : db.json(in.json("testResult")),
                 changed.isEmpty() ? null : db.json(changed), changed.isEmpty() ? null : db.json(changed), id);
-        setStatus(t, to, in.str("summary"));
-        if ("DONE".equals(to)) releaseLease(id);
+        runs.active(id).ifPresent(r -> {
+            db.update("UPDATE task_run SET reported_summary = ?, head_commit = coalesce(?, head_commit) WHERE id = ?",
+                    dev.acc.common.SecretMasker.mask(in.str("summary")), in.str("headCommit"), r.get("id"));
+            runs.end((String) r.get("id"), "COMPLETED", "agent reported completion");
+        });
+        // an agent's own test claim is kept as REPORTED evidence; it does not satisfy an OBSERVED requirement
+        if (in.json("testResult") != null) {
+            var tr = in.json("testResult");
+            boolean passed = tr.path("failed").asInt(0) == 0 && !tr.path("passed").isMissingNode();
+            db.update("""
+                    INSERT INTO verification(id, task_id, run_id, project_id, kind, status, provenance, source, summary, evidence, created_by)
+                    VALUES (?,?,(SELECT id FROM task_run WHERE task_id = ? ORDER BY attempt_no DESC LIMIT 1),?, 'TEST', ?, 'REPORTED', 'agent', ?, ?::jsonb, ?)""",
+                    Ids.next("ver"), id, id, t.get("projectId"), passed ? "PASSED" : "FAILED", "self-reported test result", db.json(tr), me.id());
+        }
+        releaseLease(id);
+        List<String> missing = verifications.missing(lock(id), runs.policyFor(t));
+        String to = missing.isEmpty() ? "DONE" : missing.equals(List.of("REVIEW")) ? "REVIEW" : "VERIFYING";
+        if (!missing.isEmpty())
+            db.update("UPDATE task SET next_action = ? WHERE id = ?", "REVIEW".equals(to) ? "human review" : "verify: " + String.join(", ", missing), id);
+        setStatus(lock(id), to, in.str("summary"));
         return get(id);
     }
 
@@ -538,8 +705,10 @@ public class TaskService {
         checkLease(t, in.str("leaseToken"));
         if (!TaskStateMachine.allowed((String) t.get("status"), "FAILED"))
             throw ApiException.conflict("INVALID_TRANSITION", t.get("status") + " -> FAILED");
+        runs.endActive(id, "FAILED", in.req("reason"));
         setStatus(t, "FAILED", in.req("reason"));
         releaseLease(id);
+        escalateIfNeeded(id);
         return get(id);
     }
 
@@ -548,6 +717,7 @@ public class TaskService {
         String id = resolveId(in.req("taskId"));
         Map<String, Object> t = lock(id);
         checkLease(t, in.str("leaseToken"));
+        runs.endActive(id, "RELEASED", in.str("reason", "released"));
         releaseLease(id);
         if (Set.of("ASSIGNED", "RUNNING", "BLOCKED", "WAITING_INPUT").contains(t.get("status"))) setStatus(t, "READY", in.str("reason", "released"));
         db.update("UPDATE task SET assignee_type = 'NONE', assignee_id = NULL WHERE id = ?", id);
@@ -563,7 +733,11 @@ public class TaskService {
         String type = in.oneOf("assigneeType", "NONE", "NONE", "AGENT", "HUMAN");
         String assignee = in.str("assigneeId");
         if ("AGENT".equals(type)) agents.requireAgent(assignee);
+        requireHuman("HUMAN".equals(type) ? assignee : null, "assigneeId");
+        runs.endActive(id, "ABANDONED", "REASSIGNED");
         releaseLease(id);
+        audit.record("task.reassign", "task", id, (String) t.get("projectId"), id,
+                Map.of("type", type, "assignee", String.valueOf(assignee), "reason", String.valueOf(in.str("reason"))));
         String status = (String) t.get("status");
         String newStatus = "NONE".equals(type) ? (TaskStateMachine.TERMINAL.contains(status) ? status : "READY")
                 : (Set.of("BACKLOG", "READY", "RUNNING", "FAILED", "BLOCKED").contains(status) ? "ASSIGNED" : status);
@@ -576,6 +750,96 @@ public class TaskService {
         payload.put("reason", in.str("reason"));
         events.record("task.reassigned", (String) t.get("projectId"), "AGENT".equals(type) ? assignee : null, null, id, payload);
         if (!newStatus.equals(status) && TaskStateMachine.allowed(status, newStatus)) setStatus(lock(id), newStatus, "reassigned");
+        return get(id);
+    }
+
+    /** Repeated failed attempts stop automatic retries and hand the task to its accountable human. */
+    @Transactional
+    public void escalateIfNeeded(String taskId) {
+        Map<String, Object> t = db.one("SELECT * FROM task WHERE id = ?", taskId).orElseThrow();
+        int threshold = runs.policyFor(t).intAt("limits.failuresBeforeEscalation", 2);
+        List<Map<String, Object>> recent = db.list("SELECT status FROM task_run WHERE task_id = ? AND status <> 'RUNNING' ORDER BY attempt_no DESC LIMIT ?",
+                taskId, threshold);
+        boolean allFailed = recent.size() >= threshold && recent.stream().allMatch(r -> RunService.FAILED_LIKE.contains(r.get("status")));
+        if (!allFailed || TaskStateMachine.TERMINAL.contains(t.get("status")) || "BLOCKED".equals(t.get("status"))) return;
+        String owner = (String) t.get("ownerId");
+        db.update("UPDATE task SET assignee_type = ?, assignee_id = ?, next_action = ? WHERE id = ?", owner == null ? "NONE" : "HUMAN", owner,
+                "decide: " + threshold + " consecutive failed attempts", taskId);
+        if (TaskStateMachine.allowed((String) t.get("status"), "BLOCKED"))
+            setStatus(lock(taskId), "BLOCKED", "[ESCALATED] " + threshold + " consecutive failed attempts");
+        db.update("INSERT INTO approval_request(id, project_id, task_id, kind, title, detail) VALUES (?,?,?, 'DECISION', ?, ?)",
+                Ids.next("apr"), t.get("projectId"), taskId, "Repeated failures on " + t.get("key") + ": decide next step",
+                "Automatic retries stopped after " + threshold + " failed attempts. Options: raise the attempt limit, change model/approach, or cancel.");
+        events.record("task.escalated", (String) t.get("projectId"), null, null, taskId, Map.of("failedAttempts", threshold, "owner", String.valueOf(owner)));
+    }
+
+    private void requireOwnerOrOperator(Principal me, Map<String, Object> t, String what) {
+        if (!me.isOperator() && !me.id().equals(t.get("ownerId")))
+            throw ApiException.forbidden("FORBIDDEN", "Only an operator or the task owner can " + what);
+    }
+
+    /** Cancel the task: the running attempt gets a cancel request (delivered to the executor), the lease is fenced at once. */
+    @Transactional
+    public Map<String, Object> cancel(String idOrKey, String reason) {
+        Principal me = Auth.requireWrite();
+        String id = resolveId(idOrKey);
+        Map<String, Object> t = lock(id);
+        requireOwnerOrOperator(me, t, "cancel");
+        if (TaskStateMachine.TERMINAL.contains(t.get("status"))) return get(id);
+        runs.active(id).ifPresent(r -> runs.requestCancel((String) r.get("id"), "TASK_CANCELLED: " + reason, me.id()));
+        audit.record("task.cancel", "task", id, (String) t.get("projectId"), id, Map.of("reason", String.valueOf(reason)));
+        releaseLease(id);
+        setStatus(t, "CANCELLED", reason);
+        return get(id);
+    }
+
+    /** Stop the current attempt but keep the task (paused as BLOCKED, resumable). */
+    @Transactional
+    public Map<String, Object> stop(String idOrKey, String reason) {
+        Principal me = Auth.requireWrite();
+        String id = resolveId(idOrKey);
+        Map<String, Object> t = lock(id);
+        requireOwnerOrOperator(me, t, "stop work");
+        var run = runs.active(id).orElseThrow(() -> ApiException.conflict("NO_ACTIVE_RUN", "No running attempt to stop"));
+        runs.requestCancel((String) run.get("id"), "STOPPED: " + reason, me.id());
+        audit.record("run.stop", "run", (String) run.get("id"), (String) t.get("projectId"), id, Map.of("reason", String.valueOf(reason)));
+        releaseLease(id);
+        if (TaskStateMachine.allowed((String) t.get("status"), "BLOCKED")) setStatus(t, "BLOCKED", "[STOPPED] " + reason);
+        return get(id);
+    }
+
+    /** Resume a paused/cancelled task: the next claim becomes a new attempt with resume_of + a server-built resume context. */
+    @Transactional
+    public Map<String, Object> resume(String idOrKey, String note) {
+        Principal me = Auth.requireWrite();
+        String id = resolveId(idOrKey);
+        Map<String, Object> t = lock(id);
+        String st = (String) t.get("status");
+        if (!"BLOCKED".equals(st) && !"CANCELLED".equals(st))
+            throw ApiException.conflict("INVALID_TRANSITION", "Only BLOCKED or CANCELLED tasks can be resumed");
+        if ("CANCELLED".equals(st) && !me.isOperator()) throw ApiException.forbidden("FORBIDDEN", "Only an operator can reopen a cancelled task");
+        var active = runs.active(id);
+        if (active.isPresent())
+            throw ApiException.conflict("STOP_NOT_CONFIRMED", "The previous attempt has not confirmed that it stopped",
+                    Map.of("runId", active.get().get("id"), "controlLevel", active.get().get("controlLevel")));
+        audit.record("task.resume", "task", id, (String) t.get("projectId"), id, Map.of("note", String.valueOf(note)));
+        // a stopped AI attempt does not keep ownership: any agent may continue from the resume context
+        if ("AGENT".equals(t.get("assigneeType"))) db.update("UPDATE task SET assignee_type = 'NONE', assignee_id = NULL WHERE id = ?", id);
+        if ("CANCELLED".equals(st)) setStatus(t, "BACKLOG", note);
+        setStatus(lock(id), "READY", note == null ? "resumed" : note);
+        return get(id);
+    }
+
+    /** Retry a failed task (counts against limits.maxAttempts). */
+    @Transactional
+    public Map<String, Object> retry(String idOrKey, String note) {
+        Auth.requireWrite();
+        String id = resolveId(idOrKey);
+        Map<String, Object> t = lock(id);
+        if (!"FAILED".equals(t.get("status"))) throw ApiException.conflict("INVALID_TRANSITION", "Only FAILED tasks can be retried");
+        audit.record("task.retry", "task", id, (String) t.get("projectId"), id, Map.of("note", String.valueOf(note)));
+        setStatus(t, "READY", note == null ? "retry" : note);
+        db.update("UPDATE task SET assignee_type = 'NONE', assignee_id = NULL WHERE id = ?", id);
         return get(id);
     }
 

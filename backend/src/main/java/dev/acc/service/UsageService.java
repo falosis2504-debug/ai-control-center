@@ -16,17 +16,30 @@ public class UsageService {
     private final Db db;
     private final EventStore events;
     private final SettingsService settings;
+    private final PriceService prices;
+    private final RunService runs;
+    private final AuditService audit;
 
-    public UsageService(Db db, EventStore events, SettingsService settings) {
+    public UsageService(Db db, EventStore events, SettingsService settings, PriceService prices,
+                        @org.springframework.context.annotation.Lazy RunService runs, AuditService audit) {
+        this.prices = prices;
+        this.runs = runs;
+        this.audit = audit;
         this.db = db;
         this.events = events;
         this.settings = settings;
     }
 
+    /**
+     * Usage records, deduplicated by sourceRef (retries / replays never double count). Attributed to project, task,
+     * run (the session's running attempt), agent and reporting principal. Cost: producer-reported amount (REPORTED),
+     * else the price book version effective at the usage time (PROVISIONAL), else UNPRICED with a null amount.
+     */
     @Transactional
     public Map<String, Object> recordTokens(In in) {
         Auth.requireWrite();
         int inserted = 0, duplicates = 0;
+        Set<String> touchedProjects = new LinkedHashSet<>(), touchedTasks = new LinkedHashSet<>();
         List<In> rows = in.has("records") ? in.list("records") : List.of(in);
         for (In r : rows) {
             String model = r.str("model");
@@ -34,33 +47,55 @@ public class UsageService {
             long ot = r.lng("outputTokens") == null ? 0 : r.lng("outputTokens");
             long cr = r.lng("cacheReadTokens") == null ? 0 : r.lng("cacheReadTokens");
             long cw = r.lng("cacheWriteTokens") == null ? 0 : r.lng("cacheWriteTokens");
-            BigDecimal cost = r.has("costUsd") ? new BigDecimal(r.str("costUsd")) : price(model, it, ot, cr, cw);
             String sessionId = r.str("sessionId", in.str("sessionId"));
             Map<String, Object> s = sessionId == null ? Map.of() : db.one("SELECT project_id, agent_id, provider_id FROM agent_session WHERE id = ?", sessionId).orElse(Map.of());
-            Auth.checkProject(r.str("projectId", (String) s.get("projectId")));
+            String projectId = r.str("projectId", (String) s.get("projectId"));
+            Auth.checkProject(projectId);
+            Map<String, Object> run = runs.activeForSession(sessionId).orElse(Map.of());
+            String taskId = r.has("taskId") ? resolveTask(r.str("taskId")) : (String) run.get("taskId");
+            String provider = r.str("provider", (String) s.get("providerId"));
+            java.time.Instant at = r.has("recordedAt") ? java.time.Instant.parse(r.str("recordedAt")) : java.time.Instant.now();
+            BigDecimal amount = null; String currency = null, priceId = null, status = "UNPRICED";
+            if (r.has("costAmount") || r.has("costUsd")) {
+                amount = new BigDecimal(r.str("costAmount", r.str("costUsd")));
+                currency = r.str("currency", "USD").toUpperCase();
+                status = "REPORTED";
+            } else {
+                var priced = prices.price(provider, model, at, it, ot, cr, cw);
+                if (priced.isPresent()) { amount = priced.get().amount(); currency = priced.get().currency(); priceId = priced.get().priceId(); status = "PROVISIONAL"; }
+            }
             int n = db.update("""
-                    INSERT INTO token_usage(project_id, session_id, agent_id, task_id, provider_id, model, input_tokens, output_tokens,
-                      cache_read_tokens, cache_write_tokens, cost_usd, provenance, source_ref)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (source_ref) DO NOTHING""",
-                    r.str("projectId", (String) s.get("projectId")), sessionId, r.str("agentId", (String) s.get("agentId")), resolveTask(r.str("taskId")),
-                    r.str("provider", (String) s.get("providerId")), model, it, ot, cr, cw, cost,
-                    r.oneOf("provenance", "REPORTED", "OBSERVED", "REPORTED", "INFERRED"), r.str("sourceRef"));
-            if (n > 0) inserted++; else duplicates++;
+                    INSERT INTO token_usage(project_id, session_id, agent_id, task_id, run_id, principal_id, provider_id, model, usage_kind,
+                      input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_amount, currency, price_id, cost_status,
+                      cost_usd, provenance, source_ref, recorded_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (source_ref) DO NOTHING""",
+                    projectId, sessionId, r.str("agentId", (String) s.get("agentId")), taskId, run.get("id"), Auth.current().id(), provider, model,
+                    r.oneOf("usageKind", "AI", "AI", "COMPUTE"), it, ot, cr, cw, amount, currency, priceId, status,
+                    "USD".equals(currency) ? amount : null, r.oneOf("provenance", "REPORTED", "OBSERVED", "REPORTED", "INFERRED"), r.str("sourceRef"),
+                    java.sql.Timestamp.from(at));
+            if (n > 0) {
+                inserted++;
+                if (projectId != null) touchedProjects.add(projectId);
+                if (taskId != null) touchedTasks.add(projectId + "|" + taskId);
+            } else duplicates++;
         }
+        for (String pid : touchedProjects) runs.enforceBudget(pid, null);
+        for (String pt : touchedTasks) { String[] x = pt.split("\\|"); runs.enforceBudget(x[0], x[1]); }
         return Map.of("inserted", inserted, "duplicates", duplicates);
     }
 
-    /** Cost only when a price is configured (setting price.<model>.{input,output,cache_read,cache_write} USD per 1M tokens). */
-    BigDecimal price(String model, long in, long out, long cr, long cw) {
-        if (model == null) return null;
-        String pi = settings.value("price." + model + ".input"), po = settings.value("price." + model + ".output");
-        if (pi == null || po == null) return null;
-        BigDecimal m = BigDecimal.valueOf(1_000_000);
-        BigDecimal c = new BigDecimal(pi).multiply(BigDecimal.valueOf(in)).add(new BigDecimal(po).multiply(BigDecimal.valueOf(out)));
-        String pcr = settings.value("price." + model + ".cache_read"), pcw = settings.value("price." + model + ".cache_write");
-        if (pcr != null) c = c.add(new BigDecimal(pcr).multiply(BigDecimal.valueOf(cr)));
-        if (pcw != null) c = c.add(new BigDecimal(pcw).multiply(BigDecimal.valueOf(cw)));
-        return c.divide(m, 6, RoundingMode.HALF_UP);
+    /** Settled amount from a provider invoice / export, entered by an operator. Shown next to provisional estimates. */
+    @Transactional
+    public Map<String, Object> settle(In in) {
+        var me = Auth.requireOperator();
+        String id = Ids.next("stl");
+        String projectId = in.str("projectId");
+        db.update("""
+                INSERT INTO usage_settlement(id, project_id, provider_id, period_start, period_end, amount, currency, source, note, created_by)
+                VALUES (?,?,?,?::date,?::date,?::numeric,?,?,?,?)""", id, projectId, in.req("provider"), in.req("periodStart"), in.req("periodEnd"),
+                in.req("amount"), in.str("currency", "USD").toUpperCase(), in.req("source"), in.str("note"), me.id());
+        audit.record("usage.settle", "settlement", id, projectId, null, Map.of("provider", in.str("provider"), "amount", in.str("amount")));
+        return db.one("SELECT * FROM usage_settlement WHERE id = ?", id).orElseThrow();
     }
 
     public Map<String, Object> summary(String projectId, int days) {
@@ -81,6 +116,18 @@ public class UsageService {
         out.put("byProject", db.list("""
                 SELECT p.key AS project_key, coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens),0) AS tokens, sum(cost_usd) AS cost_usd
                 FROM token_usage u LEFT JOIN project p ON p.id = u.project_id""" + where + " GROUP BY 1 ORDER BY 2 DESC", days, projectId, projectId));
+        out.put("byCostStatus", db.list("SELECT usage_kind, cost_status, currency, count(*) AS records, sum(cost_amount) AS amount," +
+                " coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0) AS tokens FROM token_usage u" + where +
+                " GROUP BY 1, 2, 3 ORDER BY 1, 2", days, projectId, projectId));
+        out.put("byOwner", db.list("SELECT coalesce(o.name, '(no owner)') AS owner, u.currency, sum(u.cost_amount) AS amount," +
+                " coalesce(sum(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens" +
+                " FROM token_usage u LEFT JOIN task t ON t.id = u.task_id LEFT JOIN principal o ON o.id = t.owner_id" + where +
+                " GROUP BY 1, 2 ORDER BY 4 DESC", days, projectId, projectId));
+        out.put("byTask", db.list("SELECT t.key AS task_key, t.title, u.currency, sum(u.cost_amount) AS amount, count(DISTINCT u.run_id) AS runs," +
+                " coalesce(sum(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0) AS tokens" +
+                " FROM token_usage u JOIN task t ON t.id = u.task_id" + where + " GROUP BY 1, 2, 3 ORDER BY 6 DESC LIMIT 20", days, projectId, projectId));
+        out.put("settlements", db.list("SELECT * FROM usage_settlement WHERE (?::text IS NULL OR project_id = ?) AND (project_id IS NULL OR " + Auth.scope("project_id")
+                + ") ORDER BY period_end DESC LIMIT 50", projectId, projectId));
         out.put("bySession", db.list("""
                 SELECT u.session_id, a.name AS agent_name, coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens),0) AS tokens, sum(cost_usd) AS cost_usd
                 FROM token_usage u LEFT JOIN agent_instance a ON a.id = u.agent_id""" + where + " GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20", days, projectId, projectId));

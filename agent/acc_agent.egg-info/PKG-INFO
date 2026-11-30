@@ -1,7 +1,0 @@
-Metadata-Version: 2.4
-Name: acc-agent
-Version: 0.1.0
-Summary: AI Control Center local agent: CLI, provider hooks, process wrapper, collector and MCP server
-Requires-Python: >=3.9
-Provides-Extra: mcp
-Requires-Dist: mcp>=1.2; extra == "mcp"

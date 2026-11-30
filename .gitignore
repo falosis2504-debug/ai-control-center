@@ -11,3 +11,5 @@ data/
 .DS_Store
 tests/e2e/out/
 *.bundle
+agent/build/
+agent/*.egg-info/

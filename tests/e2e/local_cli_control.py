@@ -16,7 +16,9 @@ from acc.client import Client
 
 def collect(client):
     result = collector.sweep(client)
+    print("collector:", result, flush=True)
     assert "error" not in result, result
+    assert "discovered" in result, "installed package contains an obsolete collector"
 
 
 def via_server(row):

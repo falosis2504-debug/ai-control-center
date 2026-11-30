@@ -23,3 +23,9 @@
 - 실행하지 않은 Skill은 실행했다고 기록하지 않음(위 표의 “—”).
 - 에이전트 측 기록: Hook이 `Skill` 도구 호출을 관측하면 `skill.loaded(OBSERVED)`, 에이전트가 사유·결과를 `record_skill_execution`으로 보고(REPORTED).
 - CLI별 Skill/슬래시 명령 차이는 Provider Adapter가 흡수(현재 Claude Code의 `Skill` 도구 관측만 구현).
+
+## 4. 2단계 적용 기록
+| 단계 | Skill | 실제 실행 | 결과 |
+|---|---|---|---|
+| 보안 검증 | `security-review` (설치됨) | ✅ (원격 없음 → 임시 로컬 ref로 phase-1 기준 diff) | 5건 발견·수정, 회귀 테스트 5건 |
+| 제품·UX·구현 | pm-skills / impeccable 등 | — 미설치(재확인), 자체 방법론 | [16](16-phase2-controls.md) |

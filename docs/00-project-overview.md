@@ -21,6 +21,17 @@
 
 전체 14개 수용 시나리오 결과: [`docs/reports/e2e-results.md`](reports/e2e-results.md) — **14/14 PASS**.
 
+## 2단계 고도화 (2026-11-30, [16](16-phase2-controls.md))
+| 영역 | 상태 | 근거 |
+|---|---|---|
+| 프로젝트 격리 결함 수정(조회·검색·SSE 포함) | 동작 | `ProjectIsolationTest`, E2E P5, 실서버 프로브 0건 누출 |
+| 실행 시도·검증 게이트(VERIFYING)·소유자/검토자 | 동작 | `ControlPlaneIntegrationTest`, E2E P1 |
+| 정책 버전·가격표·예산 예약/정산·동시실행/재시도/모델/도구/시간 제한·에스컬레이션 | 동작 | `PolicyCostControlTest` 8건, E2E P2 |
+| 실제 중단(래퍼 프로세스 종료, Claude Hook continue:false)·재개 요약 | 동작 | E2E P2·P3·P4 |
+| 출처·공급망(커밋, 의존성·라이선스, 출처 등급, 스킬/MCP 인벤토리·신뢰) | 동작 | E2E P1, 인벤토리 79건 |
+| 보안 리뷰 5건 수정 | 완료 | [보고서](reports/security-review-phase2.md), `SecurityRegressionTest` |
+| Codex/Gemini 네이티브 Hook, 공급자 사용량 API 자동 수집 | **미구현** | 실행 환경 미설치·자격증명 없음 |
+
 ## 저장소 구조
 
 ```text
@@ -47,4 +58,4 @@ docker compose -f deploy/docker-compose.yml exec app cat /data/bootstrap-token  
 자세한 내용: [11-deployment-guide](11-deployment-guide.md), 운영: [14-operation-manual](14-operation-manual.md).
 
 ## 문서 지도
-[01 PRD](01-prd.md) · [02 기능 요구사항](02-functional-requirements.md) · [03 아키텍처](03-system-architecture.md) · [04 데이터 모델](04-data-model.md) · [05 API](05-api-specification.md) · [06 에이전트 연동](06-agent-integration.md) · [07 이벤트](07-event-schema.md) · [08 UI/UX](08-ui-ux-guidelines.md) · [09 보안](09-security-policy.md) · [10 테스트](10-testing-strategy.md) · [11 배포](11-deployment-guide.md) · [12 로드맵](12-development-roadmap.md) · [13 Skill 라우팅](13-skill-routing.md) · [14 운영](14-operation-manual.md) · [ADR](adr/)
+[01 PRD](01-prd.md) · [02 기능 요구사항](02-functional-requirements.md) · [03 아키텍처](03-system-architecture.md) · [04 데이터 모델](04-data-model.md) · [05 API](05-api-specification.md) · [06 에이전트 연동](06-agent-integration.md) · [07 이벤트](07-event-schema.md) · [08 UI/UX](08-ui-ux-guidelines.md) · [09 보안](09-security-policy.md) · [10 테스트](10-testing-strategy.md) · [11 배포](11-deployment-guide.md) · [12 로드맵](12-development-roadmap.md) · [13 Skill 라우팅](13-skill-routing.md) · [14 운영](14-operation-manual.md) · [15 현황 조사](15-gap-analysis.md) · [16 2단계 통제](16-phase2-controls.md) · [ADR](adr/)

@@ -35,3 +35,12 @@
 
 ## 에이전트 운영 수칙 (공유 컨텍스트에 pinned로 게시 권장)
 작업 전 `get_project_context` → `claim_task` → 체크리스트 증거와 함께 `update_task_progress` → 끝나면 `complete_task`(검토 필요 시 사람 대기) → 결정은 `publish_decision` → 승인 필요 시 `request_human_approval` 후 `get_approval` 폴링 → 중단 시 `create_handoff`.
+
+## 2단계 운영
+- **검증 대기(VERIFYING)**: CI 또는 독립 토큰으로 `acc verify --task KEY -- <테스트>`. 실행한 에이전트 자신의 검증은 인정되지 않습니다.
+- **검토**: 작업 상세 → “Accept (review)” / “Request changes”(사유는 감사됨).
+- **예산 경고/초과**: 종합 현황 배너·프로젝트 예산 열. 하드 초과 시 새 시도 거부, 제어 가능한 시도는 중단됨. 관측 전용 시도는 “강제 불가” 표시 — 사람이 직접 중단해야 합니다.
+- **중단·재개**: 작업 상세 “Stop attempt” → 실행 측 확인 후 시도 CANCELLED → “Resume”(사람) → 다음 claim이 재개 컨텍스트를 받음.
+- **에스컬레이션**: 연속 실패 시 BLOCKED + 소유자 배정 + 결정 요청(My Actions). 시도 한도 상향은 작업 정책 오버라이드(운영자).
+- **공급망**: 정기적으로 `acc scan-extensions` 실행(collector와 함께 권장), Settings → Skill·MCP 공급망에서 UNREVIEWED 항목 승인/차단.
+- **정산**: 공급자 청구서를 Observability → 토큰 및 비용 → Settled에 입력해 잠정액과 비교.

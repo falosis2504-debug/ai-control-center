@@ -51,3 +51,11 @@ acc run --provider codex --project ACC --task ACC-12 -- codex "implement the end
 2. `agent/acc/hooks_claude.py`를 복제해 이벤트 매핑만 교체(`hooks_codex.py` / `hooks_gemini.py`).
 3. `acc install-hooks codex|gemini` 추가(각 설정 파일 백업·병합).
 4. Provider 레코드를 NATIVE/verified=true로 갱신(검증 근거를 verification_note에 기록).
+
+## 7. 어댑터 능력 매트릭스 (2단계, DB `ai_provider.capabilities.matrix`)
+| Provider | 상태 조회 | 사용량 | 작업 시작 | 중단 | 재개 | 결과·변경 수집 |
+|---|---|---|---|---|---|---|
+| Claude Code (Hook) | 실시간 | 실시간(transcript) | 미지원(사용자 시작 / `acc run`) | 실시간(`continue:false`) | 사용자(재개 컨텍스트) | 실시간(편집 파일, Stop 시 head) |
+| Codex / Gemini / 기타 (`acc run`) | 주기(heartbeat·종료코드) | 사용자/도구 보고 | 실시간(`acc run --task`) | 실시간(프로세스 종료) | 사용자 | 주기(base/head 커밋), `acc verify` |
+| Gravity(Antigravity 가정) | 사용자 등록 | 사용자 | 미지원 | 미지원(관측 전용) | 사용자 | 사용자 |
+공급자의 사용량·과금 API 자동 동기화는 자격증명이 없어 구현하지 않았습니다(“주기적 동기화” 미지원). 정산액은 운영자가 입력합니다.

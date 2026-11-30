@@ -67,6 +67,10 @@ stateDiagram-v2
   WAITING_APPROVAL --> RUNNING: approved (이전 상태로 복귀)
   WAITING_APPROVAL --> BLOCKED: rejected
   BLOCKED --> READY: 의존성 완료(자동) / 해소
+  RUNNING --> VERIFYING: complete (필수 검사 미관측)
+  VERIFYING --> REVIEW: 검사 관측됨 + 검토 필요
+  VERIFYING --> DONE: 검사 관측됨
+  VERIFYING --> READY: 검사 실패(재작업)
   RUNNING --> REVIEW: complete (requiresReview)
   REVIEW --> DONE: 사람만
   RUNNING --> DONE: complete (체크리스트 완료 필수)
@@ -81,3 +85,6 @@ stateDiagram-v2
 - **status**(수명주기): ACTIVE(작업 중) · IDLE(턴 종료, 사용자 대기) · WAITING_USER(권한/알림) · ENDED
 - **liveness**(신호): OK · STALE(`heartbeat.stale.seconds` 초과) · UNKNOWN(`heartbeat.unknown.seconds` 초과, “상태 확인 불가”) · PROCESS_EXITED(관측)
 - 하트비트 누락은 **작업을 실패시키지 않습니다.** lease가 만료되면 작업은 `orphaned`(재점유 가능)로 표시되고 운영자가 재배정하거나 다른 에이전트가 점유합니다.
+
+## 7. 2단계 이벤트
+`run.started`, `run.ended`, `run.cancel.requested`, `run.cancel.acknowledged`(OBSERVED), `run.git`, `verification.recorded`, `budget.warning`, `budget.exceeded`, `task.escalated`, `policy.published`, `policy.decision`(Hook의 deny/ask), `dependency.changed`, `extension.inventory`, `project.member.added/removed`. 실행 시도 상태: RUNNING / COMPLETED(완료 보고) / FAILED / CANCELLED(중단 확인) / ABANDONED(세션 종료·lease 만료·재배정) / HANDED_OFF / RELEASED.

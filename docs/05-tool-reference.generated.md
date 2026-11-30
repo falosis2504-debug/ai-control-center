@@ -233,7 +233,7 @@ Create a task. Possible duplicates are reported as warnings + conflict.
 
 ### `claim_task`
 
-Claim a task -> fencing leaseToken (required by start/progress/complete). Re-claim by holder is idempotent.
+Claim a task -> new execution attempt + fencing leaseToken. Policy preflight: concurrency, attempt limit, model for task risk, budget reservation. Returns resumeContext for retries/resumes.
 
 | field | type | required | description |
 |---|---|---|---|
@@ -241,6 +241,7 @@ Claim a task -> fencing leaseToken (required by start/progress/complete). Re-cla
 | `agentId` | string | ✔ |  |
 | `sessionId` | string |  |  |
 | `ttlSeconds` | integer |  |  |
+| `model` | string |  | model that will do the work |
 | `idempotencyKey` | string |  | Optional. Same key => same result, no re-execution (safe retries). |
 
 ### `start_task`
@@ -288,15 +289,16 @@ Report a blocker. kind=INPUT -> WAITING_INPUT, otherwise BLOCKED.
 
 ### `complete_task`
 
-Complete a task. Requires all checklist items done; tasks with requiresReview go to REVIEW for a human.
+Report completion. Checklist must be done; the task goes to VERIFYING until required checks are verified (OBSERVED), then REVIEW (human) or DONE.
 
 | field | type | required | description |
 |---|---|---|---|
 | `taskId` | string | ✔ |  |
 | `leaseToken` | string | ✔ |  |
 | `summary` | string |  |  |
-| `testResult` | object |  |  |
+| `testResult` | object |  | self-reported (kept as REPORTED) |
 | `changedFiles` | array[string] |  |  |
+| `headCommit` | string |  |  |
 | `idempotencyKey` | string |  | Optional. Same key => same result, no re-execution (safe retries). |
 
 ### `fail_task`
@@ -448,9 +450,112 @@ Record that a skill was loaded/applied, why, and the result.
 | `provenance` | string |  | OBSERVED/REPORTED |
 | `agentId` | string |  |  |
 
+### `get_run_control` (read / idempotent)
+
+Control signal for the session's running attempt: cancel requested?, reason, tool calls left, command rules (policy).
+
+| field | type | required | description |
+|---|---|---|---|
+| `sessionId` | string | ✔ |  |
+
+### `acknowledge_control`
+
+Executor confirms it stopped after a cancel request (wrapper killed the process / hook stopped the agent).
+
+| field | type | required | description |
+|---|---|---|---|
+| `sessionId` | string |  |  |
+| `runId` | string |  |  |
+| `source` | string |  | WRAPPER/CLAUDE_HOOK/... |
+| `idempotencyKey` | string |  | Optional. Same key => same result, no re-execution (safe retries). |
+
+### `get_resume_context` (read / idempotent)
+
+Server-built resume context for a task: goal, completion requirements, done/remaining, decisions, cautions, attempts, last verifications, budget, permissions.
+
+| field | type | required | description |
+|---|---|---|---|
+| `taskId` | string | ✔ |  |
+
+### `record_git`
+
+Record repository facts for the running attempt (base commit at start, head commit after changes).
+
+| field | type | required | description |
+|---|---|---|---|
+| `sessionId` | string |  |  |
+| `runId` | string |  |  |
+| `repo` | string |  |  |
+| `branch` | string |  |  |
+| `worktree` | string |  |  |
+| `baseCommit` | string |  |  |
+| `headCommit` | string |  |  |
+| `idempotencyKey` | string |  | Optional. Same key => same result, no re-execution (safe retries). |
+
+### `record_verification`
+
+Record a check result. OBSERVED only from an executing tool (acc verify / CI); agent claims are REPORTED. REVIEW verdicts require a human reviewer.
+
+| field | type | required | description |
+|---|---|---|---|
+| `taskId` | string | ✔ |  |
+| `kind` | string | ✔ | TEST/BUILD/LINT/SECURITY_SCAN/ARTIFACT/REVIEW |
+| `status` | string | ✔ | PASSED/FAILED/ERROR/SKIPPED |
+| `provenance` | string |  | OBSERVED/REPORTED |
+| `source` | string |  | acc-verify/ci/agent |
+| `command` | string |  |  |
+| `exitCode` | integer |  |  |
+| `durationMs` | integer |  |  |
+| `commit` | string |  |  |
+| `summary` | string |  |  |
+| `evidence` | object |  |  |
+| `sourceRef` | string |  | dedup key |
+| `runId` | string |  |  |
+| `sessionId` | string |  |  |
+| `idempotencyKey` | string |  | Optional. Same key => same result, no re-execution (safe retries). |
+
+### `record_dependencies`
+
+Record dependency changes (from acc deps: manifest diff vs base commit; license from installed metadata when available).
+
+| field | type | required | description |
+|---|---|---|---|
+| `taskId` | string | ✔ |  |
+| `changes` | array[object] | ✔ | [{ecosystem,name,oldVersion,newVersion,change,license,licenseSource,manifest}] |
+| `baseCommit` | string |  |  |
+| `provenance` | string |  | OBSERVED/REPORTED |
+| `runId` | string |  |  |
+| `sessionId` | string |  |  |
+| `idempotencyKey` | string |  | Optional. Same key => same result, no re-execution (safe retries). |
+
+### `record_source`
+
+Record a reference used for the work. Agents can only state AI_STATEMENT or UNVERIFIABLE; VERIFIED needs a human.
+
+| field | type | required | description |
+|---|---|---|---|
+| `taskId` | string | ✔ |  |
+| `kind` | string |  | REQUIREMENT/OFFICIAL_DOC/REPOSITORY/ISSUE/STANDARD/EXTERNAL_CODE/OTHER |
+| `ref` | string | ✔ |  |
+| `note` | string |  |  |
+| `verification` | string |  | VERIFIED/AI_STATEMENT/UNVERIFIABLE |
+| `license` | string |  |  |
+| `runId` | string |  |  |
+| `idempotencyKey` | string |  | Optional. Same key => same result, no re-execution (safe retries). |
+
+### `report_extensions`
+
+Inventory of skills / plugins / MCP servers / hooks on a workstation (content hash, version, permissions). Changed hashes reset trust to UNREVIEWED.
+
+| field | type | required | description |
+|---|---|---|---|
+| `items` | array[object] | ✔ | [{kind,name,providerScope,version,contentHash,location,source,permissions,description}] |
+| `sessionId` | string |  |  |
+| `idempotencyKey` | string |  | Optional. Same key => same result, no re-execution (safe retries). |
+
 ### `report_token_usage` (read / idempotent)
 
-Report token usage (deduplicated by sourceRef). Cost is computed only from configured prices.
+Report token usage (deduplicated by sourceRef). Attributed to the session's running attempt. Cost: reported amount, else versioned price book, else UNPRICED (null, never 0).
 
 | field | type | required | description |
 |---|---|---|---|
@@ -463,4 +568,9 @@ Report token usage (deduplicated by sourceRef). Cost is computed only from confi
 | `cacheWriteTokens` | integer |  |  |
 | `sourceRef` | string |  |  |
 | `provenance` | string |  |  |
+| `costAmount` | string |  | provider-reported amount |
+| `currency` | string |  |  |
+| `usageKind` | string |  | AI/COMPUTE |
+| `taskId` | string |  |  |
+| `recordedAt` | string |  |  |
 

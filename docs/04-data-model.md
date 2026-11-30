@@ -79,3 +79,18 @@ erDiagram
 
 ## 보존 기간 (app_setting, 운영 중 변경 가능)
 `retention.event.days=180`, `retention.execution_log.days=30`, 멱등성 레코드 7일. 매일 03:17 정리(`LivenessMonitor.retention`).
+
+## 2단계 추가 (V4–V7)
+| 테이블/컬럼 | 목적 |
+|---|---|
+| `principal.role` REVIEWER, `principal.status`(본인 설정) | 검토자 역할, 명시적 가용 상태 |
+| `audit_log.role/project_id/task_id` | 누가·어떤 권한으로·어느 작업에서 |
+| `task.owner_id/reviewer_id/risk/policy_overrides`, 상태 `VERIFYING` | 책임·위험도·작업별 정책 |
+| `task_run` (UK task_id+attempt_no, partial UK RUNNING) | 실행 시도: 세션·모델·제어 수준·커밋·정책 스냅샷·예약·중단 요청/확인·재개 컨텍스트·principal |
+| `verification` (source_ref UK, self_verified) | 검증 결과(관측/보고, 독립성) |
+| `policy_version` (UK scope+project+version) | 전역/프로젝트 정책 버전 |
+| `price_book`, `token_usage.run_id/principal_id/usage_kind/cost_amount/currency/price_id/cost_status`, `usage_settlement` | 가격표 버전·통화·비용 확실성·정산 |
+| `dependency_change`, `provenance_source` | 의존성·라이선스, 참고 출처 등급 |
+| `skill_registry.kind/version/content_hash/permissions/trust_status…`, `extension_history` | 스킬·플러그인·MCP·Hook 공급망 |
+| `saved_view` (사용자별 기본 보기 partial UK) | 저장된 필터 |
+마이그레이션은 모두 추가형(기존 행 유지): V5가 기존 `price.*` 설정을 가격표로 이관하고 기존 사용량은 UNPRICED로 둠. 운영 DB 적용 검증: 작업 50건, 레거시 lease 13건(다음 claim/start에서 시도 생성).

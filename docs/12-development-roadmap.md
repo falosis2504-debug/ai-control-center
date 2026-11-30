@@ -19,3 +19,7 @@
 5. 스트림 티켓/HttpOnly 쿠키 인증, OIDC
 6. 로그 기반(Log) 연동: Codex `~/.codex/sessions` 등 tail(문서 확인 후)
 7. 부하 테스트 및 event 파티셔닝
+
+## Phase 6. 통제·추적 고도화 (2026-11-30, 완료)
+ACC-11 격리 결함 수정 · ACC-12 실행 시도/검증 게이트 · ACC-13 정책·가격·예산 · ACC-14 실제 중단·재개 · ACC-15 출처·공급망 · ACC-16 보드 UX · ACC-17 검증·보안 리뷰·문서. 각 작업은 보드에서 독립 검증(acc verify)으로 DONE 처리.
+다음 후보: 공급자 사용량/과금 API 동기화(자격증명 필요), Codex/Gemini 네이티브 Hook(실설치 필요), CI 파이프라인 구성(저장소 원격 필요), OIDC, 작업별 worktree 자동 생성, 알림 채널(Slack/메일, 외부 발송 권한 필요).

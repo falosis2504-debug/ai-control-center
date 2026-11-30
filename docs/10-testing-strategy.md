@@ -28,3 +28,13 @@
 
 ## 미수행
 실제 Claude Code 세션 중첩 실행(쿼터 소모, 승인 대기), Codex/Gemini 실설치 검증, Windows 설치, 스크린리더 실기 테스트, 부하 테스트.
+
+## 2단계 결과 (2026-11-30)
+| 계층 | 결과 |
+|---|---|
+| 백엔드 테스트 | **36/36** — ControlPlane 17, PolicyCostControl 8, SecurityRegression 5, ProjectIsolation 4, ReadModelSmoke 1, EventBusScope 1 (`mvn test` exit 0) |
+| E2E (기존 14) | **14/14** — 완료 게이트에 맞게 시나리오 6·9 갱신(독립 CI 토큰으로 검증) |
+| E2E 2단계 | **6/6** — [reports/e2e-phase2.md](reports/e2e-phase2.md) |
+| UI | Playwright 2단계 화면, 콘솔 오류 0, 모바일 폭 390 |
+| 운영 DB 마이그레이션 | V4–V7 기존 데이터에 적용, 레거시 lease 호환 확인 |
+개발 중 발견·수정: 복구 스크립트가 파일을 비운 문제(쓰기 전 읽기), 오래된 surefire 결과를 성공으로 오인(이후 종료코드 확인), 깨진 빌드 후 이전 jar 재기동(스크립트가 실패하도록 수정), 확장 인벤토리 이름 충돌, 재개 시 이전 담당 유지, 보관 프로젝트가 집계를 부풀림, 기본 저장 보기 적용이 보이지 않음.

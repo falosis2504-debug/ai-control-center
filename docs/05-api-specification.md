@@ -90,3 +90,19 @@ MCP(Claude Code): `claude mcp add --scope user acc -- ~/.acc/bin/acc mcp` — `a
 | 409 | `RESERVATION_CONFLICT` | 파일 예약 충돌 |
 | 409 | `ALREADY_RESOLVED`, `HANDOFF_CLOSED`, `DUPLICATE_KEY`, `INTEGRITY_VIOLATION` | 기타 충돌 |
 | 500 | `INTERNAL_ERROR` | 서버 로그 참조(내부 정보 비노출) |
+
+## 2단계 추가 API
+| Method | Path | 권한 |
+|---|---|---|
+| POST | `/tasks/{id}/cancel` · `/stop` · `/resume` · `/retry` | cancel/stop/resume: 운영자·소유자(사람), retry: 쓰기 |
+| GET | `/tasks/{id}/resume-context`, `/tasks/{id}/provenance` | 프로젝트 가시성 |
+| POST/GET | `/verifications`, `/verifications/recent` | REVIEW는 사람 검토자 |
+| GET/POST | `/policies`, `/policies/effective` | 게시: 운영자 |
+| GET/POST | `/prices`, POST `/usage/settlements` | 추가: 운영자 |
+| GET | `/projects/{id}/budget` | 프로젝트 가시성 |
+| GET/POST/DELETE | `/projects/{id}/members` | 변경: 운영자 |
+| POST/GET | `/extensions/{id}/trust`, `/extensions/{id}/history` | 신뢰 변경: 운영자 |
+| GET/POST/DELETE | `/views` | 본인 |
+| PUT | `/me/status` | 본인 |
+신규 Tool(MCP 동일): `get_run_control`, `acknowledge_control`, `get_resume_context`, `record_git`, `record_verification`, `record_dependencies`, `record_source`, `report_extensions` (총 40개, [자동 생성 명세](05-tool-reference.generated.md)).
+신규 오류 코드: `BUDGET_EXCEEDED`, `CONCURRENCY_LIMIT`, `RETRY_LIMIT`, `MODEL_NOT_ALLOWED`, `VERIFICATION_REQUIRED`, `NO_ACTIVE_RUN`, `STOP_NOT_CONFIRMED`, `NOT_REVIEWER`.

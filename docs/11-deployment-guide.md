@@ -57,3 +57,9 @@ scripts/restart-server.sh            # 백엔드 빌드 + :8080 재시작 (로�
 cd frontend && npm run dev           # :5173, /api → :8080 프록시
 python3 -m venv .venv && .venv/bin/pip install -e 'agent[mcp]'
 ```
+
+## 5. 2단계 설정
+- 마이그레이션 V4–V7은 시작 시 자동 적용(추가형). 적용 전 `scripts/backup.sh` 권장.
+- 토큰 체계: 에이전트 = 프로젝트 범위 AGENT, CI = COLLECTOR(독립 검증자, `acc verify` 실행), 검토자 = HUMAN REVIEWER + 프로젝트 멤버십. 기존 무범위 에이전트 토큰은 모든 프로젝트를 보므로 재발급 권장.
+- 가격표·정책은 UI(Settings)나 API로 등록. 가격이 없으면 비용은 “unpriced”로 남습니다.
+- 래퍼 설정(`~/.acc/config.json`): `heartbeatSeconds`(중단 전달 지연 상한), `stopGraceSeconds`(SIGTERM 후 SIGKILL 유예), `timeoutSeconds`(Hook 네트워크 대기).

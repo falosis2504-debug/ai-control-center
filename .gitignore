@@ -1,0 +1,12 @@
+.run/
+backend/target/
+frontend/node_modules/
+frontend/dist/
+backend/src/main/resources/static/
+__pycache__/
+*.pyc
+.venv/
+data/
+*.log
+.DS_Store
+tests/e2e/out/

@@ -241,7 +241,13 @@ def s6():
     tool("record_skill_execution", {"skillName": "e2e-testing", "sessionId": gem["sessionId"], "taskId": t1["key"], "phase": "verify",
                                     "reason": "run tests before completion", "status": "SUCCEEDED", "result": "12 passed"}, T_GEMINI)
     done = tool("complete_task", {"taskId": t1["key"], "leaseToken": lt, "testResult": {"passed": 12, "failed": 0}, "summary": "done after handoff"}, T_GEMINI)
-    check(done["status"] == "DONE" and done["assigneeProvider"] == "gemini-cli", "gemini completed claude's task")
+    # completion by the agent is a claim: FEATURE work needs an observed TEST before DONE
+    check(done["status"] == "VERIFYING" and done["assigneeProvider"] == "gemini-cli", "gemini reported completion of claude's task -> VERIFYING")
+    vr = subprocess.run([args.acc, "verify", "--task", t1["key"], "--", sys.executable, "-c", "print('12 passed')"], env=acc_env(H_GEMINI),
+                        capture_output=True, text=True, timeout=60)
+    check(vr.returncode == 0, vr.stderr)
+    done = call("GET", "/tasks/" + t1["id"])
+    check(done["status"] == "DONE", "observed verification -> DONE, got %s" % done["status"])
     # crash path: an orphaned task (holder session died) is claimable by another agent once its lease expires
     t3 = mk_task("orphan me")
     ctx["t3"] = t3
@@ -251,7 +257,7 @@ def s6():
     cx = next(s for s in call("GET", "/sessions?active=true&limit=300") if s["agentName"] == "codex-" + KEY)
     take = tool("claim_task", {"taskId": t3["key"], "agentId": cx["agentId"], "sessionId": cx["id"]}, T_CODEX)
     check(take["acquired"] and take["task"]["assigneeProvider"] == "codex", "codex took over expired lease")
-    return "handoff %s accepted by gemini, old lease fenced (LEASE_LOST), %s DONE; orphan %s taken over by codex" % (h["id"][-6:], t1["key"], t3["key"])
+    return "handoff %s accepted by gemini, old lease fenced (LEASE_LOST), %s VERIFYING -> acc verify -> DONE; orphan %s taken over by codex" % (h["id"][-6:], t1["key"], t3["key"])
 
 
 @scenario(7, "작업 중복 및 파일 수정 충돌 감지")
@@ -279,7 +285,7 @@ def s7():
 @scenario(8, "AI가 사용자에게 승인 요청 등록")
 def s8():
     gem = ctx["gemini"]
-    t = mk_task("deploy to staging")
+    t = mk_task("deploy to staging", type="OPS")   # no test requirement for an ops task (policy.completion)
     l = tool("claim_task", {"taskId": t["key"], "agentId": gem["agentId"], "sessionId": gem["sessionId"]}, T_GEMINI)
     tool("start_task", {"taskId": t["key"], "leaseToken": l["leaseToken"]}, T_GEMINI)
     a = tool("request_human_approval", {"taskId": t["key"], "kind": "DEPLOY", "title": "Deploy %s to staging?" % KEY, "agentId": gem["agentId"],

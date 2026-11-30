@@ -20,9 +20,11 @@ const f = ref({ projectId: String(q0.projectId ?? ''), status: String(q0.status 
   provider: String(q0.provider ?? ''), q: String(q0.q ?? ''), remaining: q0.remaining === 'true', reviewerId: String(q0.reviewerId ?? ''), ownerId: String(q0.ownerId ?? ''), risk: String(q0.risk ?? '') })
 // saved views (server-side, per user); a default view applies when the page opens without explicit filters
 const views = ref<any[]>([])
+const appliedView = ref<string | null>(null)
 const viewName = ref('')
 async function loadViews() { views.value = await api.get('/views?route=tasks') }
-function applyView(v: any) { Object.assign(f.value, { projectId: '', status: '', priority: '', assigneeType: '', provider: '', q: '', remaining: false, reviewerId: '', ownerId: '', risk: '' }, v.query.filters ?? {}); if (v.query.view) view.value = v.query.view }
+function clearView() { appliedView.value = null; Object.assign(f.value, { projectId: '', status: '', priority: '', assigneeType: '', provider: '', q: '', remaining: false, reviewerId: '', ownerId: '', risk: '' }) }
+function applyView(v: any) { appliedView.value = v.name; Object.assign(f.value, { projectId: '', status: '', priority: '', assigneeType: '', provider: '', q: '', remaining: false, reviewerId: '', ownerId: '', risk: '' }, v.query.filters ?? {}); if (v.query.view) view.value = v.query.view }
 async function saveView(isDefault: boolean) {
   const name = viewName.value.trim() || (isDefault ? 'default' : '')
   if (!name) { toast('Name the view first', 'bad'); return }
@@ -94,6 +96,8 @@ const levels = computed(() => {
         <button v-if="views.length" class="btn sm ghost" title="Delete last applied/first view" @click="deleteView(views[views.length - 1])">✕</button>
       </div>
     </div>
+    <div v-if="appliedView" class="banner warn" role="status" style="margin-bottom:8px">★ Saved view “{{ appliedView }}” is applied (your default for this page).
+      <button class="btn sm" @click="clearView">Show all tasks</button></div>
     <div class="row wrap" style="margin-bottom:8px" role="group" aria-label="Phase">
       <button v-for="(m, k) in PHASES" :key="k" class="btn sm" :aria-pressed="f.status === m.statuses.join(',')" @click="setPhase(f.status === m.statuses.join(',') ? '' : String(k))">
         <span aria-hidden="true">{{ m.glyph }}</span>{{ m.ko }}</button>

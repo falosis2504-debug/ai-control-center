@@ -205,7 +205,8 @@ def scan_extensions(home=None, project=None):
             # hash the whole skill directory listing + SKILL.md so added scripts also change the hash
             files = sorted(p for p in skill.parent.rglob("*") if p.is_file())[:200]
             h = _sha("\n".join("%s:%s" % (p.relative_to(skill.parent), _sha(p.read_bytes())) for p in files))
-            items.append({"kind": "PLUGIN" if origin == "plugin" else "SKILL", "name": name, "providerScope": "claude-code",
+            # identity = name + location: the same skill name can exist in several plugins/directories
+            items.append({"kind": "PLUGIN" if origin == "plugin" else "SKILL", "name": name, "providerScope": "claude-code@" + _sha(str(skill.parent))[:10],
                           "version": meta.get("version"), "contentHash": h, "location": str(skill.parent), "source": origin,
                           "description": (meta.get("description") or "")[:300],
                           "permissions": [x.strip() for x in meta.get("allowed-tools", "").split(",") if x.strip()]})

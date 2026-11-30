@@ -173,7 +173,8 @@ def s2():
     agent = ctx["claude"]["agentId"]
     hook(H_CLAUDE, claude_event("SessionStart", psid="cc2-" + KEY, source="startup", cwd=os.path.join(WORK, "repo-b"))
          | {"cwd": os.path.join(WORK, "repo-b")})
-    sessions = [s for s in call("GET", "/sessions?active=true&limit=300") if s["agentId"] == agent]
+    # the same agent may hold sessions from other runs/projects; assert on this run's projects only
+    sessions = [s for s in call("GET", "/sessions?active=true&limit=500") if s["agentId"] == agent and s["projectKey"] in (KEY, KEY_B)]
     projects = sorted({s["projectKey"] for s in sessions})
     check(len(sessions) >= 2 and projects == sorted([KEY, KEY_B]), "sessions=%d projects=%s" % (len(sessions), projects))
     ag = next(a for a in call("GET", "/agents") if a["id"] == agent)
@@ -427,6 +428,12 @@ def main():
                 p.wait(10)
             except Exception:
                 p.kill()
+    for proj in (KEY, KEY_B):   # end this run's sessions so they don't linger as active/unknown
+        for sess in call("GET", "/sessions?active=true&limit=500&projectId=" + proj):
+            try:
+                tool("close_session", {"sessionId": sess["id"], "reason": "E2E_CLEANUP"}, OP)
+            except Exception as e:
+                print("close failed", sess["id"], e)
     for proj in (KEY, KEY_B):   # keep the live board clean: archive test projects (data kept for inspection)
         try:
             cur = call("GET", "/projects/" + proj)

@@ -45,7 +45,7 @@ public abstract class IntegrationTestBase {
 
     @BeforeEach void asOperator() {
         // test principals exist as real rows (owners/reviewers reference principal ids)
-        for (var p : java.util.List.of(TestAuth.OPERATOR, TestAuth.AGENT, TestAuth.AGENT_AS_OPERATOR))
+        for (var p : java.util.List.of(TestAuth.OPERATOR, TestAuth.AGENT, TestAuth.AGENT_AS_OPERATOR, TestAuth.CI))
             db.update("INSERT INTO principal(id, kind, name, role) VALUES (?,?,?,?) ON CONFLICT (id) DO NOTHING", p.id(), p.kind(), p.name(),
                     "OPERATOR".equals(p.role()) && !"HUMAN".equals(p.kind()) ? "AGENT" : p.role());
         TestAuth.as(TestAuth.OPERATOR);

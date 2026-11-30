@@ -47,9 +47,11 @@ public class VerificationService {
     /** Requirements not yet satisfied by the latest result of each kind. */
     public List<String> missing(Map<String, Object> task, PolicyService.Effective pol) {
         boolean acceptReported = pol.at("completion.acceptReported") != null && pol.at("completion.acceptReported").asBoolean();
+        boolean allowSelf = pol.at("completion.allowSelfVerification") == null || pol.at("completion.allowSelfVerification").asBoolean();
         List<String> out = new ArrayList<>();
         for (String kind : requirements(task, pol)) {
-            var latest = db.one("SELECT status, provenance FROM verification WHERE task_id = ? AND kind = ? ORDER BY created_at DESC LIMIT 1", task.get("id"), kind);
+            var latest = db.one("SELECT status, provenance FROM verification WHERE task_id = ? AND kind = ? AND (? OR NOT self_verified) ORDER BY created_at DESC LIMIT 1",
+                    task.get("id"), kind, allowSelf);
             boolean ok = latest.isPresent() && "PASSED".equals(latest.get().get("status"))
                     && ("OBSERVED".equals(latest.get().get("provenance")) || acceptReported);
             if (!ok) out.add(kind);
@@ -84,13 +86,16 @@ public class VerificationService {
         }
         String runId = in.has("runId") ? in.str("runId") : db.one("SELECT id FROM task_run WHERE task_id = ? ORDER BY attempt_no DESC LIMIT 1", taskId)
                 .map(r -> (String) r.get("id")).orElse(null);
+        // self-verification: an agent principal verifying a task it executed (cannot be told apart from a forged result)
+        boolean self = !me.isHuman() && Boolean.TRUE.equals(db.scalar(Boolean.class,
+                "SELECT EXISTS(SELECT 1 FROM task_run WHERE task_id = ? AND principal_id = ?)", taskId, me.id()));
         String id = Ids.next("ver");
         db.update("""
                 INSERT INTO verification(id, task_id, run_id, project_id, kind, status, provenance, source, command, exit_code, duration_ms, commit,
-                  summary, evidence, created_by, source_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?)""",
+                  summary, evidence, created_by, source_ref, self_verified) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?)""",
                 id, taskId, runId, t.get("projectId"), kind, status, provenance, in.str("source", "REVIEW".equals(kind) ? "human-review" : "agent"),
                 SecretMasker.mask(in.str("command")), in.integer("exitCode"), in.lng("durationMs"), in.str("commit"),
-                SecretMasker.mask(in.str("summary")), SecretMasker.mask(db.json(in.json("evidence") == null ? Map.of() : in.json("evidence"))), me.id(), ref);
+                SecretMasker.mask(in.str("summary")), SecretMasker.mask(db.json(in.json("evidence") == null ? Map.of() : in.json("evidence"))), me.id(), ref, self);
         events.append(new EventStore.Envelope(Ids.next("evt"), "verification.recorded", EventStore.SCHEMA_VERSION, (String) t.get("projectId"),
                 in.str("agentId"), in.str("sessionId"), taskId, java.time.Instant.now(), in.str("source", "agent"), provenance,
                 Map.of("verificationId", id, "kind", kind, "status", status)));

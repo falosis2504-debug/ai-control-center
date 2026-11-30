@@ -118,6 +118,9 @@ def issue(name):
 
 T_CLAUDE, T_CODEX, T_GEMINI = issue("e2e-claude-" + KEY), issue("e2e-codex-" + KEY), issue("e2e-gemini-" + KEY)
 H_CLAUDE, H_CODEX, H_GEMINI = make_home(T_CLAUDE, "claude"), make_home(T_CODEX, "codex"), make_home(T_GEMINI, "gemini")
+# independent verifier (CI / collector): an executing agent's own verification does not satisfy the gate
+T_CI = call("POST", "/tokens", {"kind": "COLLECTOR", "name": "e2e-ci-" + KEY, "role": "AGENT", "label": "e2e"})["token"]
+H_CI = make_home(T_CI, "ci")
 ME = call("GET", "/me")
 P = call("POST", "/projects", {"key": KEY, "name": "E2E " + KEY, "repoPath": REPO, "goal": "acceptance run"})
 PB = call("POST", "/projects", {"key": KEY_B, "name": "E2E B " + KEY, "repoPath": os.path.join(WORK, "repo-b")})
@@ -243,7 +246,7 @@ def s6():
     done = tool("complete_task", {"taskId": t1["key"], "leaseToken": lt, "testResult": {"passed": 12, "failed": 0}, "summary": "done after handoff"}, T_GEMINI)
     # completion by the agent is a claim: FEATURE work needs an observed TEST before DONE
     check(done["status"] == "VERIFYING" and done["assigneeProvider"] == "gemini-cli", "gemini reported completion of claude's task -> VERIFYING")
-    vr = subprocess.run([args.acc, "verify", "--task", t1["key"], "--", sys.executable, "-c", "print('12 passed')"], env=acc_env(H_GEMINI),
+    vr = subprocess.run([args.acc, "verify", "--task", t1["key"], "--", sys.executable, "-c", "print('12 passed')"], env=acc_env(H_CI),
                         capture_output=True, text=True, timeout=60)
     check(vr.returncode == 0, vr.stderr)
     done = call("GET", "/tasks/" + t1["id"])

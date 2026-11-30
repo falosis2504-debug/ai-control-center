@@ -278,6 +278,9 @@ public class TaskService {
         requireHuman(in.str("reviewerId"), "reviewerId");
         if ((in.has("policyOverrides") || in.has("ownerId") || in.has("reviewerId")) && !Auth.current().isOperator())
             throw ApiException.forbidden("FORBIDDEN", "Only operators change owner, reviewer or policy overrides");
+        // fields that decide the completion gate cannot be changed by agents (type selects required checks)
+        if ((in.has("type") || in.has("requiresReview") || in.has("acceptanceCriteria") || in.has("risk")) && !Auth.current().isHuman())
+            throw ApiException.forbidden("FORBIDDEN", "Agents cannot change type, review requirement, acceptance criteria or risk");
         if (!expected.equals(t.get("version")))
             throw ApiException.conflict("VERSION_CONFLICT", "Task changed since you loaded it", Map.of("currentVersion", t.get("version")));
         db.update("""
@@ -824,6 +827,9 @@ public class TaskService {
         if (!"BLOCKED".equals(st) && !"CANCELLED".equals(st))
             throw ApiException.conflict("INVALID_TRANSITION", "Only BLOCKED or CANCELLED tasks can be resumed");
         if ("CANCELLED".equals(st) && !me.isOperator()) throw ApiException.forbidden("FORBIDDEN", "Only an operator can reopen a cancelled task");
+        // stops / escalations / budget blocks are human decisions: agents cannot lift them
+        if (!me.isHuman()) throw ApiException.forbidden("FORBIDDEN", "Only a human (owner or operator) can resume a blocked task");
+        requireOwnerOrOperator(me, t, "resume");
         var active = runs.active(id);
         if (active.isPresent())
             throw ApiException.conflict("STOP_NOT_CONFIRMED", "The previous attempt has not confirmed that it stopped",

@@ -121,14 +121,15 @@ public class RunService {
         Map<String, Object> resume = (prev.isPresent()) ? resumeContext(taskId) : null;
         db.update("""
                 INSERT INTO task_run(id, task_id, project_id, attempt_no, agent_id, session_id, provider_id, model, control_level, control_channel,
-                  lease_epoch, retry_of, resume_of, repo, branch, worktree, policy_refs, effective_policy, reserve_amount, reserve_currency, resume_context)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?::jsonb)""",
+                  lease_epoch, retry_of, resume_of, repo, branch, worktree, policy_refs, effective_policy, reserve_amount, reserve_currency, resume_context,
+                  principal_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?::jsonb,?)""",
                 id, taskId, task.get("projectId"), attempt, agentId, sessionId, provider,
                 model != null ? model : db.scalar(String.class, "SELECT model FROM agent_instance WHERE id = ?", agentId),
                 "NONE".equals(channel) ? "OBSERVE_ONLY" : "CONTROLLED", channel, leaseEpoch, retryOf, resumeOf,
                 s.get("gitRepo"), s.get("gitBranch"), s.get("gitWorktree"), db.json(pol.refs()), db.json(pol.body()),
                 reserve == null ? null : new BigDecimal(reserve.path("amount").asText("0")), reserve == null ? null : reserve.path("currency").asText("USD"),
-                resume == null ? null : db.json(resume));
+                resume == null ? null : db.json(resume), Auth.current().id());
         events.record("run.started", (String) task.get("projectId"), agentId, sessionId, taskId,
                 Map.of("runId", id, "attempt", attempt, "controlLevel", "NONE".equals(channel) ? "OBSERVE_ONLY" : "CONTROLLED", "channel", channel,
                         "retryOf", String.valueOf(retryOf), "resumeOf", String.valueOf(resumeOf)));
@@ -161,6 +162,7 @@ public class RunService {
     /** Called when the executor confirms it stopped (wrapper killed the process, hook returned continue:false, session ended). */
     @Transactional
     public void acknowledgeCancel(String runId, String source) {
+        db.one("SELECT project_id FROM task_run WHERE id = ?", runId).ifPresent(x -> Auth.checkProject((String) x.get("projectId")));
         var r = db.one("""
                 UPDATE task_run SET status = 'CANCELLED', cancel_acknowledged_at = now(), cancel_ack_source = ?, ended_at = now(),
                   end_reason = coalesce(cancel_reason, 'CANCELLED') WHERE id = ? AND status = 'RUNNING' AND cancel_requested_at IS NOT NULL RETURNING *""", source, runId);
@@ -181,7 +183,9 @@ public class RunService {
     public Map<String, Object> control(String sessionId) {
         Map<String, Object> out = new LinkedHashMap<>();
         var run = activeForSession(sessionId);
-        Map<String, Object> s = db.one("SELECT project_id FROM agent_session WHERE id = ?", sessionId).orElse(Map.of());
+        Map<String, Object> s = db.one("SELECT project_id FROM agent_session WHERE id = ?", sessionId)
+                .orElseThrow(() -> ApiException.notFound("Session", sessionId));
+        Auth.checkProject((String) s.get("projectId"));
         PolicyService.Effective pol = policy.effective((String) s.get("projectId"), null);
         out.put("commandRules", pol.at("commandRules"));
         out.put("policyRefs", pol.refs());
@@ -312,6 +316,8 @@ public class RunService {
         if (runId == null) throw ApiException.bad("no attempt for this session (pass runId)");
         Map<String, Object> r = db.require("Run", "SELECT * FROM task_run WHERE id = ?", runId);
         Auth.checkProject((String) r.get("projectId"));
+        for (String f : new String[]{"baseCommit", "headCommit"})
+            if (in.has(f) && !in.str(f).matches("[0-9a-f]{7,64}")) throw ApiException.bad(f + " must be a hex commit id");
         db.update("""
                 UPDATE task_run SET repo = coalesce(?, repo), branch = coalesce(?, branch), worktree = coalesce(?, worktree),
                   base_commit = coalesce(base_commit, ?), head_commit = coalesce(?, head_commit) WHERE id = ?""",

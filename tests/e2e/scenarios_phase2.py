@@ -106,6 +106,8 @@ call("POST", "/projects/%s/members" % KEY, {"principalId": REV["principalId"], "
 T_B = issue(kind="AGENT", name="b-agent-" + KEY_B, role="AGENT", projectId=PB["id"])["token"]
 ME = call("GET", "/me")
 H1, H2 = home(T_AGENT, "a1"), home(T_AGENT2, "a2")
+T_CI = issue(kind="COLLECTOR", name="p2-ci-" + KEY, role="AGENT", projectId=P["id"])["token"]   # independent verifier
+H_CI = home(T_CI, "ci")
 
 
 def task(title, **kw):
@@ -142,7 +144,7 @@ def p1():
     deps = call("GET", "/tasks/%s/provenance" % t["id"])["dependencies"]
     check(any(x["name"] == "left-pad-e2e" and x["change"] == "ADDED" and x["licenseSource"] == "UNKNOWN" for x in deps), "dependency observed: %s" % deps)
     vr = subprocess.run([args.acc, "verify", "--task", t["key"], "--", sys.executable, "-c", "import feature; assert feature.feature() == 42"],
-                        env=env(H1), cwd=REPO, capture_output=True, text=True, timeout=60)
+                        env=env(H_CI), cwd=REPO, capture_output=True, text=True, timeout=60)
     check(vr.returncode == 0, vr.stderr)
     d = call("GET", "/tasks/" + t["id"])
     check(d["status"] == "REVIEW", "observed test -> REVIEW, got %s" % d["status"])
@@ -152,7 +154,7 @@ def p1():
     check(d["status"] == "DONE", "reviewer accepted -> DONE")
     aud = call("GET", "/audit?taskId=" + t["key"])
     check(any(a["action"] == "review.passed" and a["role"] == "REVIEWER" for a in aud), "review audited with role")
-    return "wrapper run COMPLETED %s→%s, $2.00 provisional (price e2e-v1), VERIFYING → acc deps (left-pad-e2e, license UNKNOWN) → acc verify OBSERVED → REVIEW → reviewer → DONE" % (BASE[:7], run["headCommit"][:7])
+    return "wrapper run COMPLETED %s→%s, $2.00 provisional (price e2e-v1), VERIFYING → acc deps (left-pad-e2e, license UNKNOWN) → acc verify by independent CI token (OBSERVED) → REVIEW → reviewer → DONE" % (BASE[:7], run["headCommit"][:7])
 
 
 @scenario("P2", "하드 예산 초과 → 실행 프로세스 실제 중단 → 신규 시도 차단")

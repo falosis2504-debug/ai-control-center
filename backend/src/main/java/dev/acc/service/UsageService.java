@@ -47,6 +47,7 @@ public class UsageService {
             long ot = r.lng("outputTokens") == null ? 0 : r.lng("outputTokens");
             long cr = r.lng("cacheReadTokens") == null ? 0 : r.lng("cacheReadTokens");
             long cw = r.lng("cacheWriteTokens") == null ? 0 : r.lng("cacheWriteTokens");
+            if (it < 0 || ot < 0 || cr < 0 || cw < 0) throw ApiException.bad("token counts must be >= 0");
             String sessionId = r.str("sessionId", in.str("sessionId"));
             Map<String, Object> s = sessionId == null ? Map.of() : db.one("SELECT project_id, agent_id, provider_id FROM agent_session WHERE id = ?", sessionId).orElse(Map.of());
             String projectId = r.str("projectId", (String) s.get("projectId"));
@@ -58,6 +59,7 @@ public class UsageService {
             BigDecimal amount = null; String currency = null, priceId = null, status = "UNPRICED";
             if (r.has("costAmount") || r.has("costUsd")) {
                 amount = new BigDecimal(r.str("costAmount", r.str("costUsd")));
+                if (amount.signum() < 0) throw ApiException.bad("costAmount must be >= 0");
                 currency = r.str("currency", "USD").toUpperCase();
                 status = "REPORTED";
             } else {

@@ -113,7 +113,7 @@ class ControlPlaneIntegrationTest extends IntegrationTestBase {
         assertThat(claimed.get("provenance")).isEqualTo("REPORTED");
         assertThat(db.scalar(String.class, "SELECT status FROM task WHERE id = ?", t)).isEqualTo("VERIFYING");
         // a failing observed run sends it back for rework with the failure as next action
-        as(TestAuth.AGENT, () -> verifications.record(in("taskId", t, "kind", "TEST", "status", "FAILED", "provenance", "OBSERVED", "source", "acc-verify", "summary", "2 failed")));
+        as(TestAuth.CI, () -> verifications.record(in("taskId", t, "kind", "TEST", "status", "FAILED", "provenance", "OBSERVED", "source", "acc-verify", "summary", "2 failed")));
         assertThat(db.scalar(String.class, "SELECT status FROM task WHERE id = ?", t)).isEqualTo("READY");
         assertThat(db.scalar(String.class, "SELECT next_action FROM task WHERE id = ?", t)).contains("TEST").contains("2 failed");
         // second attempt: retry_of/resume link, observed pass -> REVIEW; agents cannot review
@@ -123,7 +123,11 @@ class ControlPlaneIntegrationTest extends IntegrationTestBase {
         assertThat(run2.get("resumeOf")).isNotNull();
         as(TestAuth.AGENT, () -> tasks.start(in("taskId", t, "leaseToken", tok2)));
         as(TestAuth.AGENT, () -> tasks.complete(in("taskId", t, "leaseToken", tok2)));
-        as(TestAuth.AGENT, () -> verifications.record(in("taskId", t, "kind", "TEST", "status", "PASSED", "provenance", "OBSERVED", "source", "acc-verify", "exitCode", 0)));
+        // the executing agent verifying its own work does not count (global policy: allowSelfVerification=false)
+        var self = as(TestAuth.AGENT, () -> verifications.record(in("taskId", t, "kind", "TEST", "status", "PASSED", "provenance", "OBSERVED", "source", "acc-verify", "exitCode", 0)));
+        assertThat(self.get("selfVerified")).isEqualTo(true);
+        assertThat(db.scalar(String.class, "SELECT status FROM task WHERE id = ?", t)).isEqualTo("VERIFYING");
+        as(TestAuth.CI, () -> verifications.record(in("taskId", t, "kind", "TEST", "status", "PASSED", "provenance", "OBSERVED", "source", "acc-verify", "exitCode", 0)));
         assertThat(db.scalar(String.class, "SELECT status FROM task WHERE id = ?", t)).isEqualTo("REVIEW");
         assertThat(code(() -> as(TestAuth.AGENT, () -> tasks.complete(in("taskId", t, "leaseToken", tok2))))).isEqualTo("REVIEW_REQUIRES_HUMAN");
         assertThat(code(() -> as(TestAuth.AGENT, () -> verifications.record(in("taskId", t, "kind", "REVIEW", "status", "PASSED"))))).isEqualTo("FORBIDDEN");

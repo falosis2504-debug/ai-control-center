@@ -94,6 +94,16 @@ def main(argv=None):
     s.add_argument("--role"); s.add_argument("--model"); s.add_argument("--release-on-exit", action="store_true")
     s.add_argument("command", nargs=argparse.REMAINDER)
 
+    s = sub.add_parser("verify", help="run a check and record an OBSERVED verification: acc verify --task KEY [--kind TEST] -- mvn test")
+    s.add_argument("--task", required=True); s.add_argument("--kind", default="TEST", choices=["TEST", "BUILD", "LINT", "SECURITY_SCAN", "ARTIFACT"])
+    s.add_argument("command", nargs=argparse.REMAINDER)
+    s = sub.add_parser("deps", help="record dependency changes vs the attempt's base commit (licenses from installed metadata)")
+    s.add_argument("--task", required=True); s.add_argument("--base"); s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("scan-extensions", help="inventory skills / plugins / MCP servers / hooks (hashes, no secret values)")
+    s.add_argument("--project"); s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("resume-context", help="print the server-built resume context of a task")
+    s.add_argument("task")
+
     s = sub.add_parser("hook", help="provider hook entrypoint (stdin JSON)")
     s.add_argument("provider", choices=["claude"])
 
@@ -139,6 +149,19 @@ def main(argv=None):
     if args.cmd == "collect":
         from . import collector
         return collector.run(args.interval, args.once)
+    if args.cmd == "verify":
+        from . import provenance
+        cmd = args.command[1:] if args.command and args.command[0] == "--" else args.command
+        if not cmd:
+            print("acc verify: missing command after --", file=sys.stderr)
+            return 2
+        return provenance.verify(args.task, args.kind, cmd)
+    if args.cmd == "deps":
+        from . import provenance
+        return provenance.deps(args.task, args.base, dry_run=args.dry_run)
+    if args.cmd == "scan-extensions":
+        from . import provenance
+        return provenance.report_extensions(project=args.project or os.getcwd(), dry_run=args.dry_run)
     if args.cmd == "run":
         from . import wrapper
         cmd = args.command[1:] if args.command and args.command[0] == "--" else args.command
@@ -169,6 +192,8 @@ def _dispatch(args, c):
         print("replayed %d events" % c.flush_spool())
     elif args.cmd == "tools":
         _table(c.get("/api/v1/tools"), ["name", "mutating", "description"])
+    elif args.cmd == "resume-context":
+        _print(c.tool("get_resume_context", {"taskId": args.task}))
     elif args.cmd == "tool":
         _print(c.tool(args.name, json.loads(args.args), retries=0))
     elif args.cmd == "project":

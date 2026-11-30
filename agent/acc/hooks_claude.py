@@ -12,8 +12,10 @@ import json
 import os
 import sys
 
-from . import config, envinfo, state, transcript
+from . import config, envinfo, state, transcript, policy
 from .client import Client, ApiError
+from .common import SecretMask
+from .provenance import head as git_head
 
 PROVIDER = "claude-code"
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
@@ -66,7 +68,7 @@ def handle(event: dict, client: Client = None, out=sys.stdout) -> int:
         payload.update(envinfo.tmux())
         res = client.send_events([client.envelope("session.started", payload, source="claude-code-hook")])
         st.update({"provider": PROVIDER, "providerSessionId": psid, "pid": pid, "transcriptPath": event.get("transcript_path"),
-                   "transcriptOffset": st.get("transcriptOffset", 0), "kind": "hook", "cwd": cwd})
+                   "transcriptOffset": st.get("transcriptOffset", 0), "kind": "hook", "cwd": cwd, "baseCommit": git_head(cwd)})
         if res and res[0].get("status") == "accepted":
             r = res[0]["result"]
             st.update({"sessionId": r["sessionId"], "agentId": r["agentId"],
@@ -79,13 +81,32 @@ def handle(event: dict, client: Client = None, out=sys.stdout) -> int:
             return 0
 
     if name == "UserPromptSubmit":
+        ctl = _control(client, st)
+        if ctl.get("cancel"):
+            return _stop(client, st, ctl, out, "UserPromptSubmit")
         events.append(client.envelope("session.activity", {**ref, "status": "ACTIVE", "currentStep": "working on user prompt"}, **ids))
     elif name == "PreToolUse":
         tool, ti = event.get("tool_name"), event.get("tool_input")
         if tool == "Skill" and isinstance(ti, dict):
             events.append(client.envelope("skill.loaded", {**ref, "skillName": str(ti.get("skill") or ti.get("command")),
                                                              "phase": "invoked", "provenance": "OBSERVED"}, **ids))
+        ctl = _control(client, st)
+        if ctl.get("cancel"):
+            if events:
+                client.send_events(events)
+            return _stop(client, st, ctl, out, "PreToolUse")
+        if tool == "Bash" and isinstance(ti, dict):
+            action, rule = policy.evaluate(ti.get("command", ""), ctl.get("commandRules") or policy.cached_rules())
+            if action in ("DENY", "ASK"):
+                events.append(client.envelope("policy.decision", {**ref, "rule": rule.get("id"), "action": action, "tool": tool,
+                                                                    "command": SecretMask.mask(ti.get("command", ""))[:300]}, **ids))
+                client.send_events(events)
+                out.write(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny" if action == "DENY" else "ask",
+                                                             "permissionDecisionReason": "AI Control Center policy %s (%s): %s" % (rule.get("id"), action, rule.get("reason", ""))}}))
+                return 0
         if tool in EDIT_TOOLS and cfg.get("enforceReservations") and st.get("projectId"):
+            if events:
+                client.send_events(events)
             return _enforce(client, st, _edit_paths(ti), out)
     elif name == "PostToolUse":
         tool, ti = event.get("tool_name"), event.get("tool_input")
@@ -109,6 +130,8 @@ def handle(event: dict, client: Client = None, out=sys.stdout) -> int:
             p.update({"status": status, "currentStep": "turn finished; idle"})
         events.append(client.envelope("session.activity", p, **ids))
         events += _usage_events(client, st, k, ids, ref)
+        if name == "Stop":
+            _git_facts(client, st)
     elif name == "SessionEnd":
         events += _usage_events(client, st, k, ids, ref)
         events.append(client.envelope("session.ended", {**ref, "reason": "CLAUDE_" + str(event.get("reason", "exit")).upper()}, **ids))
@@ -116,6 +139,41 @@ def handle(event: dict, client: Client = None, out=sys.stdout) -> int:
     if events:
         client.send_events(events)
     return 0
+
+
+def _control(client, st):
+    """Control signal for this session's running attempt. Unreachable server: no cancel known, cached command rules apply."""
+    if not st.get("sessionId"):
+        return {"commandRules": policy.cached_rules()}
+    try:
+        c = client.tool("get_run_control", {"sessionId": st["sessionId"]}, retries=0) or {}
+        policy.cache_rules(c.get("commandRules"))
+        return c
+    except (ConnectionError, ApiError):
+        return {"commandRules": policy.cached_rules()}
+
+
+def _stop(client, st, ctl, out, where):
+    """Enforce a cancel inside Claude Code: continue=false stops the agent; the control plane is told it was enforced."""
+    reason = "AI Control Center stopped this attempt: %s" % (ctl.get("reason") or "cancel requested")
+    o = {"continue": False, "stopReason": reason}
+    if where == "PreToolUse":
+        o["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}
+    out.write(json.dumps(o))
+    try:
+        client.tool("acknowledge_control", {"sessionId": st["sessionId"], "runId": (ctl.get("run") or {}).get("id"), "source": "CLAUDE_HOOK"}, retries=0)
+    except Exception:
+        pass
+    return 0
+
+
+def _git_facts(client, st):
+    try:
+        hc = git_head(st.get("cwd") or os.getcwd())
+        if st.get("sessionId") and hc:
+            client.tool("record_git", {"sessionId": st["sessionId"], "baseCommit": st.get("baseCommit"), "headCommit": hc}, retries=0)
+    except Exception:
+        pass   # no running attempt for this session -> nothing to attach to
 
 
 def _usage_events(client, st, k, ids, ref):

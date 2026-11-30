@@ -110,6 +110,16 @@ public class IngestService {
         for (String f : List.of("projectId", "agentId", "sessionId", "taskId"))
             if (!in.has(f) && e.hasNonNull(f)) in.put(f, e.get(f).asText());
         if (!in.has("timestamp")) in.put("timestamp", ts.toString());
+        // Offline producers may not know our sessionId yet: resolve it from (provider, providerSessionId).
+        if (!in.hasNonNull("sessionId") && in.hasNonNull("provider") && in.hasNonNull("providerSessionId")
+                && !"session.started".equals(e.path("eventType").asText())) {
+            db.one("SELECT id, agent_id, project_id FROM agent_session WHERE provider_id = ? AND provider_session_id = ?",
+                    in.get("provider").asText(), in.get("providerSessionId").asText()).ifPresent(r -> {
+                in.put("sessionId", (String) r.get("id"));
+                if (!in.hasNonNull("agentId")) in.put("agentId", (String) r.get("agentId"));
+                if (!in.hasNonNull("projectId") && r.get("projectId") != null) in.put("projectId", (String) r.get("projectId"));
+            });
+        }
         return in;
     }
 

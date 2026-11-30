@@ -70,7 +70,7 @@ public class OverviewService {
                 WHERE (CAST(:after AS bigint) IS NULL OR e.seq > :after) AND (CAST(:before AS bigint) IS NULL OR e.seq < :before)
                   AND (CAST(:pid AS text) IS NULL OR e.project_id = :pid) AND (CAST(:tid AS text) IS NULL OR e.task_id = :tid)
                   AND (CAST(:sid AS text) IS NULL OR e.session_id = :sid) AND (CAST(:type AS text) IS NULL OR e.event_type LIKE :type)
-                ORDER BY e.seq """ + (after != null ? "ASC" : "DESC") + " LIMIT :lim",
+                """ + " ORDER BY e.seq " + (after != null ? "ASC" : "DESC") + " LIMIT :lim",
                 ContextService.mapOf("after", after, "before", before, "pid", projectId, "tid", taskId, "sid", sessionId,
                         "type", type == null ? null : type.replace('*', '%'), "lim", limit));
     }

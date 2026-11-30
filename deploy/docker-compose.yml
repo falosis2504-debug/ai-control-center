@@ -1,0 +1,49 @@
+# AI Control Center - single host deployment (internal network / localhost by default).
+# Start:  ACC_DB_PASSWORD=change-me docker compose -f deploy/docker-compose.yml up -d --build
+# Token:  docker compose -f deploy/docker-compose.yml exec app cat /data/bootstrap-token
+name: acc
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: acc
+      POSTGRES_USER: acc
+      POSTGRES_PASSWORD: ${ACC_DB_PASSWORD:?set ACC_DB_PASSWORD}
+    volumes:
+      - acc-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acc -d acc"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: acc-control-plane:local
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ACC_DB_URL: jdbc:postgresql://db:5432/acc
+      ACC_DB_USER: acc
+      ACC_DB_PASSWORD: ${ACC_DB_PASSWORD}
+      ACC_BOOTSTRAP_TOKEN: ${ACC_BOOTSTRAP_TOKEN:-}
+    volumes:
+      - acc-data:/data
+    restart: unless-stopped
+
+  proxy:
+    image: nginx:1.27-alpine
+    depends_on: [app]
+    ports:
+      # bound to localhost; change to "8080:80" only behind a firewall/VPN, and add TLS (see docs/11)
+      - "127.0.0.1:${ACC_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped
+
+volumes:
+  acc-db:
+  acc-data:

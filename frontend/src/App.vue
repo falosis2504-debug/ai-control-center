@@ -14,19 +14,19 @@ const bare = computed(() => !!route.meta.bare)
 const badges = ref<Record<string, number>>({})
 
 const nav = [
-  { group: 'Monitor', items: [
-    { to: '/overview', label: '종합 현황', en: 'Overview', icon: '◫', key: 'g o' },
-    { to: '/actions', label: 'My Actions', en: '사용자 개입', icon: '⚑', key: 'g m', badge: 'actions' },
+  { group: '모니터링', items: [
+    { to: '/overview', label: '종합 현황', icon: '◫', key: 'g o' },
+    { to: '/actions', label: '내 처리함', icon: '⚑', key: 'g m', badge: 'actions' },
   ] },
-  { group: 'Work', items: [
-    { to: '/projects', label: 'Projects', en: '프로젝트', icon: '▤', key: 'g p' },
-    { to: '/tasks', label: 'Tasks', en: '작업', icon: '☰', key: 'g t' },
-    { to: '/agents', label: 'Agents · Sessions', en: 'AI 세션', icon: '⚙', key: 'g a', badge: 'degraded' },
-    { to: '/workspace', label: 'Shared Workspace', en: '공유보드', icon: '⧉', key: 'g w' },
+  { group: '작업 관리', items: [
+    { to: '/projects', label: '프로젝트', icon: '▤', key: 'g p' },
+    { to: '/tasks', label: '작업', icon: '☰', key: 'g t' },
+    { to: '/agents', label: 'AI 세션', icon: '⚙', key: 'g a', badge: 'degraded' },
+    { to: '/workspace', label: '공유 작업공간', icon: '⧉', key: 'g w' },
   ] },
-  { group: 'Operate', items: [
-    { to: '/observability', label: 'Observability', en: '관측', icon: '∿', key: 'g e', badge: 'conflicts' },
-    { to: '/settings', label: 'Settings', en: '설정', icon: '⚙︎', key: 'g s' },
+  { group: '운영 관리', items: [
+    { to: '/observability', label: '운영 모니터링', icon: '∿', key: 'g e', badge: 'conflicts' },
+    { to: '/settings', label: '설정', icon: '⚙︎', key: 'g s' },
   ] },
 ]
 
@@ -39,7 +39,7 @@ async function loadBadges() {
   } catch { /* shell must not break on a failed count */ }
 }
 
-const liveLabel = computed(() => ({ live: 'Live', connecting: 'Connecting', reconnecting: 'Reconnecting', offline: 'Offline' })[live.state])
+const liveLabel = computed(() => ({ live: '실시간', connecting: '연결 중', reconnecting: '재연결 중', offline: '오프라인' })[live.state])
 const tick = ref(0)
 let ti: number | undefined
 
@@ -78,36 +78,36 @@ watch(() => route.fullPath, () => { ui.mobileNav = false })
 <template>
   <router-view v-if="bare" />
   <div v-else class="shell" :class="{ collapsed: ui.snbCollapsed, 'has-panel': ui.panel && !ui.panelCollapsed, 'nav-open': ui.mobileNav }">
-    <a href="#main" class="sr-only skip">Skip to content</a>
+    <a href="#main" class="sr-only skip">본문으로 이동</a>
     <header class="top">
-      <button class="btn ghost only-mobile" aria-label="Open navigation" @click="ui.mobileNav = !ui.mobileNav">☰</button>
-      <router-link to="/overview" class="brand" aria-label="AI Control Center home"><span class="logo" aria-hidden="true">◈</span><span class="brand-t">AI Control Center</span></router-link>
+      <button class="btn ghost only-mobile" aria-label="메뉴 열기" @click="ui.mobileNav = !ui.mobileNav">☰</button>
+      <router-link to="/overview" class="brand" aria-label="AI 제어 센터 홈"><span class="logo" aria-hidden="true">◈</span><span class="brand-t">AI 제어 센터</span></router-link>
       <button class="search-btn" @click="ui.search = true" aria-keyshortcuts="Control+K /">
-        <span aria-hidden="true">⌕</span><span class="grow ellipsis">Search projects, tasks, sessions…</span><kbd>Ctrl K</kbd>
+        <span aria-hidden="true">⌕</span><span class="grow ellipsis">프로젝트·작업·세션 검색…</span><kbd>Ctrl K</kbd>
       </button>
       <div class="grow" />
-      <span class="live" :class="live.state" role="status" :title="live.state === 'live' ? 'Receiving real-time updates' : 'Not receiving updates: data on screen may be stale'">
+      <span class="live" :class="live.state" role="status" :title="live.state === 'live' ? '실시간 갱신 중' : '연결이 끊겨 화면 정보가 오래되었을 수 있습니다.'">
         <span class="dot" aria-hidden="true" /><span class="lt">{{ liveLabel }}</span><span class="sr-only">{{ liveLabel }}</span>
-        <span v-if="live.state !== 'live' && live.disconnectedAt" class="dim" :key="tick">· stale since {{ ago(live.disconnectedAt) }}</span>
+        <span v-if="live.state !== 'live' && live.disconnectedAt" class="dim" :key="tick">· 마지막 연결 {{ ago(live.disconnectedAt) }}</span>
       </span>
-      <button class="btn ghost" :aria-label="'Switch to ' + (ui.theme === 'dark' ? 'light' : 'dark') + ' theme'" @click="ui.theme = ui.theme === 'dark' ? 'light' : 'dark'">{{ ui.theme === 'dark' ? '☀' : '☾' }}</button>
-      <button v-if="ui.panel" class="btn ghost hide-mobile" :aria-pressed="!ui.panelCollapsed" aria-label="Toggle detail panel (])" @click="ui.panelCollapsed = !ui.panelCollapsed">◨</button>
+      <button class="btn ghost" :aria-label="ui.theme === 'dark' ? '밝은 테마로 전환' : '어두운 테마로 전환'" @click="ui.theme = ui.theme === 'dark' ? 'light' : 'dark'">{{ ui.theme === 'dark' ? '☀' : '☾' }}</button>
+      <button v-if="ui.panel" class="btn ghost hide-mobile" :aria-pressed="!ui.panelCollapsed" aria-label="상세 패널 전환 (])" @click="ui.panelCollapsed = !ui.panelCollapsed">◨</button>
       <span v-if="ui.me" class="me hide-mobile" :title="ui.me.role">{{ ui.me.name }}</span>
-      <button class="btn ghost sm hide-mobile" @click="logout">Sign out</button>
+      <button class="btn ghost sm hide-mobile" @click="logout">로그아웃</button>
     </header>
 
-    <nav class="snb" aria-label="Main">
+    <nav class="snb" aria-label="주 메뉴">
       <div v-for="g in nav" :key="g.group" class="snb-g">
         <div class="snb-gt">{{ g.group }}</div>
         <router-link v-for="i in g.items" :key="i.to" :to="i.to" class="snb-i" :title="ui.snbCollapsed ? i.label : i.key">
           <span class="ic" aria-hidden="true">{{ i.icon }}</span>
           <span class="lb">{{ i.label }}</span>
-          <span v-if="i.badge && badges[i.badge]" class="cnt" :aria-label="badges[i.badge] + ' items'">{{ badges[i.badge] }}</span>
+          <span v-if="i.badge && badges[i.badge]" class="cnt" :aria-label="badges[i.badge] + '건'">{{ badges[i.badge] }}</span>
         </router-link>
       </div>
-      <button class="snb-toggle only-mobile" @click="logout">⎋ Sign out<span v-if="ui.me">&nbsp;({{ ui.me.name }})</span></button>
-      <button class="snb-toggle hide-mobile" :aria-label="ui.snbCollapsed ? 'Expand navigation' : 'Collapse navigation'" @click="ui.snbCollapsed = !ui.snbCollapsed">
-        {{ ui.snbCollapsed ? '»' : '« Collapse' }}
+      <button class="snb-toggle only-mobile" @click="logout">⎋ 로그아웃<span v-if="ui.me">&nbsp;({{ ui.me.name }})</span></button>
+      <button class="snb-toggle hide-mobile" :aria-label="ui.snbCollapsed ? '메뉴 펼치기' : '메뉴 접기'" @click="ui.snbCollapsed = !ui.snbCollapsed">
+        {{ ui.snbCollapsed ? '»' : '« 접기' }}
       </button>
     </nav>
     <div class="scrim" @click="ui.mobileNav = false" />

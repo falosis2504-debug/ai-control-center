@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { computed } from 'vue'
 import { ui, closePanel } from '../ui'
 import TaskDetail from './TaskDetail.vue'
@@ -7,12 +8,12 @@ import MiscDetail from './MiscDetail.vue'
 const comp = computed(() => ui.panel?.type === 'task' ? TaskDetail : ui.panel?.type === 'session' ? SessionDetail : MiscDetail)
 </script>
 <template>
-  <aside aria-label="Details" class="dp">
+  <aside aria-label="상세 정보" class="dp">
     <div class="dp-h">
-      <span class="tag">{{ ui.panel?.type }}</span>
+      <span class="tag">{{ codeLabel(ui.panel?.type) }}</span>
       <span class="grow" />
-      <button class="btn ghost sm" aria-label="Collapse panel (])" @click="ui.panelCollapsed = true">⇥</button>
-      <button class="btn ghost sm" aria-label="Close panel (Esc)" @click="closePanel()">✕</button>
+      <button class="btn ghost sm" aria-label="상세 패널 접기 (])" @click="ui.panelCollapsed = true">⇥</button>
+      <button class="btn ghost sm" aria-label="상세 패널 닫기 (Esc)" @click="closePanel()">✕</button>
     </div>
     <div class="dp-b"><component :is="comp" v-if="ui.panel" :id="ui.panel.id" :key="ui.panel.type + ui.panel.id" /></div>
   </aside>

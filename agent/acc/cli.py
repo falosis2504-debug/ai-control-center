@@ -21,7 +21,7 @@ def _print(obj, as_json=False):
 
 def _table(rows, cols):
     if not rows:
-        print("(none)")
+        print("(없음)")
         return
     w = {c: max(len(c), *(len(str(r.get(c, "") if r.get(c) is not None else "")) for r in rows)) for c in cols}
     w = {c: min(v, 60) for c, v in w.items()}
@@ -71,13 +71,14 @@ def main(argv=None):
     a = ss.add_parser("done"); a.add_argument("task"); a.add_argument("--lease", required=True); a.add_argument("--summary")
     a = ss.add_parser("block"); a.add_argument("task"); a.add_argument("reason"); a.add_argument("--lease", required=True); a.add_argument("--kind", default="EXTERNAL")
 
-    s = sub.add_parser("session", help="manual session registration (Manual integration)")
+    s = sub.add_parser("session", help="세션 조회·검색·수동 등록")
     ss = s.add_subparsers(dest="sub")
     a = ss.add_parser("start"); a.add_argument("--provider", required=True); a.add_argument("--name"); a.add_argument("--project")
     a.add_argument("--task"); a.add_argument("--model"); a.add_argument("--provider-session-id")
     a = ss.add_parser("heartbeat"); a.add_argument("session"); a.add_argument("--step")
     a = ss.add_parser("end"); a.add_argument("session"); a.add_argument("--reason", default="CLOSED")
     ss.add_parser("list")
+    ss.add_parser("discover", help="이 컴퓨터에서 실행 중인 AI CLI 검색 (서버 연결 없이 확인)")
 
     s = sub.add_parser("ctx", help="shared context")
     ss = s.add_subparsers(dest="sub")
@@ -107,7 +108,7 @@ def main(argv=None):
     s = sub.add_parser("hook", help="provider hook entrypoint (stdin JSON)")
     s.add_argument("provider", choices=["claude"])
 
-    s = sub.add_parser("collect", help="local collector (heartbeats, process exit detection, spool replay)")
+    s = sub.add_parser("collect", help="로컬 수집기 (실행 중인 AI 검색, 상태 갱신, 종료 처리)")
     s.add_argument("--once", action="store_true"); s.add_argument("--interval", type=float)
 
     sub.add_parser("mcp", help="MCP stdio server")
@@ -146,6 +147,15 @@ def main(argv=None):
     if args.cmd == "mcp":
         from . import mcp_server
         return mcp_server.main()
+    if args.cmd == "session" and args.sub == "discover":
+        from . import discovery
+        try:
+            rows = discovery.scan()
+        except (OSError, ValueError, discovery.psutil.Error) as e:
+            print("프로세스 목록을 읽을 수 없습니다: %s" % e, file=sys.stderr)
+            return 4
+        _print(rows) if args.json else _table(rows, ["provider", "pid", "cwd"])
+        return 0
     if args.cmd == "collect":
         from . import collector
         return collector.run(args.interval, args.once)

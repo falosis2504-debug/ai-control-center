@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { codeLabel } from '../meta'
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, qs } from '../api'
@@ -28,17 +29,17 @@ function key(e: KeyboardEvent) {
 </script>
 <template>
   <div class="pal-scrim" @click.self="ui.search = false">
-    <div class="pal" role="dialog" aria-modal="true" aria-label="Search">
-      <input ref="input" v-model="q" class="pal-in" placeholder="Search projects, tasks (ACC-12), sessions, context, decisions…" @keydown="key"
+    <div class="pal" role="dialog" aria-modal="true" aria-label="검색">
+      <input ref="input" v-model="q" class="pal-in" placeholder="프로젝트·작업(ACC-12)·세션·컨텍스트·결정 검색…" @keydown="key"
              role="combobox" aria-expanded="true" aria-controls="pal-list" :aria-activedescendant="results.length ? 'pal-' + idx : undefined" />
       <ul id="pal-list" class="pal-list" role="listbox">
         <li v-for="(r, i) in results" :id="'pal-' + i" :key="r.type + r.id" role="option" :aria-selected="i === idx" @mouseenter="idx = i" @click="go(r)">
-          <span class="tag">{{ r.type }}</span><span class="mono dim">{{ r.label }}</span><span class="grow ellipsis">{{ r.title }}</span>
-          <span v-if="r.status" class="dim">{{ r.status }}</span>
+          <span class="tag">{{ codeLabel(r.type) }}</span><span class="mono dim">{{ r.label }}</span><span class="grow ellipsis">{{ r.title }}</span>
+          <span v-if="r.status" class="dim">{{ codeLabel(r.status) }}</span>
         </li>
-        <li v-if="q && !results.length" class="dim" style="cursor:default">No matches</li>
+        <li v-if="q && !results.length" class="dim" style="cursor:default">검색 결과가 없습니다.</li>
       </ul>
-      <div class="pal-foot dim">↑↓ navigate · Enter open · Esc close · <kbd>g</kbd> then <kbd>o/p/t/a/w/m/e/s</kbd> jumps · <kbd>[</kbd> <kbd>]</kbd> toggle panels</div>
+      <div class="pal-foot dim">↑↓ 이동 · Enter 열기 · Esc 닫기 · <kbd>g</kbd> 다음 <kbd>o/p/t/a/w/m/e/s</kbd> 메뉴 이동 · <kbd>[</kbd> <kbd>]</kbd> 패널 전환</div>
     </div>
   </div>
 </template>

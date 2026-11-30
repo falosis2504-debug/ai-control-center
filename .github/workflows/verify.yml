@@ -1,0 +1,47 @@
+name: 제어 센터 검증
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: mvn --batch-mode verify
+        working-directory: backend
+      - name: 실제 Codex 세션 수집과 종료 확인
+        env:
+          ACC_HOME: ${{ runner.temp }}/acc-test
+          ACC_DATA_DIR: ${{ runner.temp }}/acc-data
+          ACC_DB_PASSWORD: local-ci-only
+        run: |
+          docker run -d --rm --name acc-test-db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=acc -e POSTGRES_DB=acc -e POSTGRES_PASSWORD="$ACC_DB_PASSWORD" postgres:16-alpine
+          for attempt in {1..30}; do
+            if docker exec acc-test-db pg_isready -U acc; then break; fi
+            sleep 1
+          done
+          java -jar backend/target/acc-control-plane.jar > "$RUNNER_TEMP/acc-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          python3 -m venv "$RUNNER_TEMP/acc-venv"
+          "$RUNNER_TEMP/acc-venv/bin/pip" install ./agent
+          npm install --prefix "$RUNNER_TEMP/codex-test" @openai/codex@0.98.0
+          native=$(find "$RUNNER_TEMP/codex-test" -type f -path '*/x86_64-unknown-linux-musl/codex/codex' -print -quit)
+          test -x "$native"
+          curl --fail --silent --retry 30 --retry-delay 2 --retry-connrefused http://localhost:8080/api/v1/health
+          ACC_TOKEN=$(cat "$ACC_DATA_DIR/bootstrap-token")
+          export ACC_TOKEN
+          "$RUNNER_TEMP/acc-venv/bin/python" tests/e2e/local_cli_control.py "$native" --server

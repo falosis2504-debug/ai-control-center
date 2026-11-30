@@ -24,9 +24,11 @@ public class AgentService {
     private final ProjectService projects;
     private final SettingsService settings;
     private final RunService runs;
+    private final AuditService audit;
 
     public AgentService(Db db, EventStore events, ProjectService projects, SettingsService settings,
-                        @org.springframework.context.annotation.Lazy RunService runs) {
+                        @org.springframework.context.annotation.Lazy RunService runs, AuditService audit) {
+        this.audit = audit;
         this.runs = runs;
         this.db = db;
         this.events = events;
@@ -135,12 +137,14 @@ public class AgentService {
         Instant at = ts(in);
 
         if (psid != null) {
-            var existing = db.one("SELECT id, status FROM agent_session WHERE provider_id = ? AND provider_session_id = ?", provider, psid);
+            var existing = db.one("SELECT id, status, project_id FROM agent_session WHERE provider_id = ? AND provider_session_id = ?", provider, psid);
             if (existing.isPresent()) {
+                Auth.checkProject((String) existing.get().get("projectId"));
                 String sid = (String) existing.get().get("id");
                 boolean resumed = "ENDED".equals(existing.get().get("status"));
                 db.update("""
-                        UPDATE agent_session SET status = 'ACTIVE', liveness = 'OK', ended_at = NULL, end_reason = NULL, exit_code = NULL,
+                        UPDATE agent_session SET stop_requested_at = CASE WHEN status = 'ENDED' THEN NULL ELSE stop_requested_at END,
+                          status = 'ACTIVE', liveness = 'OK', ended_at = NULL, end_reason = NULL, exit_code = NULL,
                           project_id = coalesce(project_id, ?), pid = coalesce(?, pid), cwd = coalesce(?, cwd),
                           tmux_session = coalesce(?, tmux_session), tmux_pane = coalesce(?, tmux_pane),
                           git_branch = coalesce(?, git_branch), last_activity_at = greatest(last_activity_at, ?),
@@ -160,7 +164,7 @@ public class AgentService {
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 sid, provider, psid, agentId, projectId, in.str("parentSessionId"), agent.get("hostId"), in.integer("pid"),
                 in.str("tmuxSession"), in.str("tmuxPane"), in.str("cwd"), in.str("gitRepo"), in.str("gitBranch"), in.str("gitWorktree"),
-                in.oneOf("integrationLevel", "MANUAL", "NATIVE", "WRAPPER", "LOG", "MANUAL"), in.str("currentStep"),
+                in.oneOf("integrationLevel", "MANUAL", "NATIVE", "WRAPPER", "LOG", "MANUAL", "PROCESS"), in.str("currentStep"),
                 Timestamp.from(at), Timestamp.from(at), Timestamp.from(at), in.has("pid") ? Boolean.TRUE : null);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("provider", provider);
@@ -210,8 +214,36 @@ public class AgentService {
             events.record("agent.connected", (String) s.get("projectId"), (String) s.get("agentId"), sid, null,
                     Map.of("recoveredFrom", before));
         // the control payload rides on the heartbeat so wrappers learn about cancel/limits within one interval
-        return Map.of("sessionId", sid, "ended", false, "leasesRenewed", renewed,
+        String identity = in.str("processIdentity");
+        String stopProcess = "";
+        if (identity != null) {
+            if (!identity.matches("[0-9a-f]{64}")) throw ApiException.bad("잘못된 프로세스 식별값입니다.");
+            // Bind a pending request to one OS process lifetime and expire it if the collector was offline.
+            boolean stop = db.scalar(Boolean.class, """
+                    UPDATE agent_session SET process_seen_at = now(), process_identity = ?,
+                      stop_requested_at = CASE WHEN process_identity = ? AND stop_requested_at > now() - interval '2 minutes'
+                                               THEN stop_requested_at ELSE NULL END
+                    WHERE id = ? RETURNING stop_requested_at IS NOT NULL""", identity, identity, sid);
+            if (stop) stopProcess = identity;
+        }
+        return Map.of("sessionId", sid, "ended", false, "leasesRenewed", renewed, "stopProcess", stopProcess,
                 "intervalSeconds", settings.intValue("heartbeat.interval.seconds", 30), "control", runs.control(sid));
+    }
+
+    @Transactional
+    public Map<String, Object> requestProcessStop(String sid, String identity) {
+        if (!Auth.requireOperator().isHuman()) throw ApiException.forbidden("FORBIDDEN", "운영자 권한이 필요합니다.");
+        var session = requireSession(sid);
+        int changed = db.update("""
+                UPDATE agent_session SET stop_requested_at = now()
+                WHERE id = ? AND status <> 'ENDED' AND process_identity = ?
+                  AND process_seen_at > now() - interval '2 minutes'
+                  AND (stop_requested_at IS NULL OR stop_requested_at <= now() - interval '2 minutes')""", sid, identity);
+        if (changed == 0) throw ApiException.bad("세션이 변경되었거나 종료 요청이 대기 중입니다. 세션 상태를 다시 확인하세요.");
+        String project = (String) session.get("projectId");
+        audit.record("session.stop.requested", "session", sid, project, null, Map.of());
+        events.record("session.stop.requested", project, (String) session.get("agentId"), sid, null, Map.of());
+        return Map.of("requested", true);
     }
 
     /** Hook / wrapper activity: status changes + execution log entry. Late (out-of-order) activity after end is ignored. */
@@ -277,13 +309,18 @@ public class AgentService {
     }
 
     public List<Map<String, Object>> listSessions(String projectId, String agentId, boolean activeOnly, int limit) {
+        return listSessions(projectId, agentId, activeOnly, limit, 0);
+    }
+
+    public List<Map<String, Object>> listSessions(String projectId, String agentId, boolean activeOnly, int limit, int offset) {
         StringBuilder sql = new StringBuilder(SESSION_SELECT).append(" WHERE ").append(Auth.scope("s.project_id"));
         Map<String, Object> p = new LinkedHashMap<>();
         if (projectId != null) { sql.append(" AND s.project_id = :pid"); p.put("pid", projectId); }
         if (agentId != null) { sql.append(" AND s.agent_id = :aid"); p.put("aid", agentId); }
         if (activeOnly) sql.append(" AND s.status <> 'ENDED'");
-        sql.append(" ORDER BY (s.status = 'ENDED'), s.last_activity_at DESC LIMIT :lim");
+        sql.append(" ORDER BY (s.status = 'ENDED'), s.started_at DESC, s.id LIMIT :lim OFFSET :offset");
         p.put("lim", limit);
+        p.put("offset", offset);
         return db.listNamed(sql.toString(), p);
     }
 

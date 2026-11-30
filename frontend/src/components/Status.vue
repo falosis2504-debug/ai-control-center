@@ -6,5 +6,5 @@ const maps: Record<string, Record<string, Meta>> = { task: TASK_STATUS, liveness
 const m = computed<Meta>(() => maps[props.kind ?? 'task'][props.value ?? ''] ?? { label: props.value ?? '—', ko: props.value ?? '—', glyph: '·', tone: 'idle' })
 </script>
 <template>
-  <span class="badge" :class="'t-' + m.tone" :title="m.hint ?? m.ko"><span class="g" aria-hidden="true">{{ m.glyph }}</span>{{ ko ? m.ko : m.label }}</span>
+  <span class="badge" :class="'t-' + m.tone" :title="m.hint ?? m.ko"><span class="g" aria-hidden="true">{{ m.glyph }}</span>{{ m.ko }}</span>
 </template>

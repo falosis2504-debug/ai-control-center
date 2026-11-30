@@ -38,9 +38,9 @@ public class ToolService {
                 "agentId:string Agent id (or pass provider/name to auto-register)", "provider:string", "providerSessionId:string Provider's own session id",
                 "projectId:string", "projectKey:string", "cwd:string Working directory; mapped to a project by repo path", "taskId:string",
                 "parentSessionId:string", "pid:integer", "tmuxSession:string", "tmuxPane:string", "gitRepo:string", "gitBranch:string",
-                "gitWorktree:string", "integrationLevel:string NATIVE|WRAPPER|LOG|MANUAL"));
+                "gitWorktree:string", "integrationLevel:string NATIVE|WRAPPER|LOG|MANUAL|PROCESS"));
         add(ToolDef.of("send_heartbeat", "Liveness signal; also renews leases held by this session. Call every ~30s while working.", false,
-                agents::heartbeat, "sessionId:string!", "processAlive:boolean", "currentStep:string", "timestamp:string ISO-8601"));
+                agents::heartbeat, "sessionId:string!", "processAlive:boolean", "processIdentity:string", "currentStep:string", "timestamp:string ISO-8601"));
         add(ToolDef.of("close_session", "End a session. Leases held by it expire (tasks become reclaimable, not failed).", true,
                 agents::close, "sessionId:string!", "reason:string CLOSED|COMPLETED|PROCESS_EXITED|...", "exitCode:integer", "timestamp:string"));
         add(ToolDef.of("report_activity", "Session activity from hooks/wrappers (status + optional execution log line).", false,

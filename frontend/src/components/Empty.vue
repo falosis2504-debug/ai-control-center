@@ -2,8 +2,8 @@
 defineProps<{ text?: string; loading?: boolean; rows?: number }>()
 </script>
 <template>
-  <div v-if="loading" style="padding:10px" aria-busy="true" aria-label="Loading">
+  <div v-if="loading" style="padding:10px" aria-busy="true" aria-label="불러오는 중">
     <div v-for="i in (rows ?? 4)" :key="i" class="sk" :style="{ width: (60 + (i * 13) % 35) + '%', margin: '9px 0' }" />
   </div>
-  <div v-else class="empty"><slot>{{ text ?? 'Nothing here.' }}</slot></div>
+  <div v-else class="empty"><slot>{{ text ?? '항목이 없습니다.' }}</slot></div>
 </template>

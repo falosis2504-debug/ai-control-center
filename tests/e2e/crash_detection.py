@@ -4,7 +4,7 @@ import json, os, signal, subprocess, sys, time, glob
 
 acc = sys.argv[1]
 home = os.environ["ACC_HOME"]
-wrapper = subprocess.Popen([acc, "run", "--provider", "gemini-cli", "--project", "ACC", "--name", "gemini-sim", "--", "sleep", "300"],
+wrapper = subprocess.Popen([acc, "run", "--provider", "gemini-cli", "--project", os.environ.get("ACC_PROJECT", "ACC"), "--name", "gemini-sim", "--", "sleep", "300"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 state = None
 for _ in range(50):

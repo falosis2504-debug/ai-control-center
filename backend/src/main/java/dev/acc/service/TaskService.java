@@ -148,7 +148,7 @@ public class TaskService {
         String assigneeType = in.oneOf("assigneeType", "NONE", "NONE", "AGENT", "HUMAN");
         String assigneeId = in.str("assigneeId");
         if (!"NONE".equals(assigneeType) && assigneeId == null) throw ApiException.bad("assigneeId required with assigneeType");
-        if ("HUMAN".equals(assigneeType) && "BACKLOG".equals(status)) status = "ASSIGNED";
+        if (!"NONE".equals(assigneeType) && Set.of("BACKLOG", "READY").contains(status)) status = "ASSIGNED";
         db.update("""
                 INSERT INTO task(id, project_id, key, title, description, type, priority, status, assignee_type, assignee_id,
                   milestone_id, expected_output, acceptance_criteria, requires_review, planned_files, next_action, created_by)

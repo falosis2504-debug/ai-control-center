@@ -129,7 +129,7 @@ public class ConflictService {
             for (var r : activeReservations(projectId))
                 if (!Objects.equals(agentId, r.get("holderAgentId")) && overlaps(p, (String) r.get("pathPattern")))
                     found.add(Map.of("path", p, "kind", "RESERVED", "holder", r.get("holderName"), "task", String.valueOf(r.get("taskKey"))));
-            for (var o : recentOtherEditors(projectId, p, agentId))
+            for (var o : recentOtherEditors(projectId, p, null, agentId))
                 found.add(Map.of("path", p, "kind", "RECENTLY_EDITED", "sessionId", o.get("sessionId"), "agent", o.get("agentName")));
         }
         return Map.of("ok", found.isEmpty(), "conflicts", found);
@@ -149,7 +149,7 @@ public class ConflictService {
             if (!Objects.equals(agentId, r.get("holderAgentId")) && overlaps(path, (String) r.get("pathPattern")))
                 opened.add(open(projectId, "RESERVATION_VIOLATION", path, Map.of("path", path, "sessionId", sessionId,
                         "editorAgentId", String.valueOf(agentId), "holderAgentId", r.get("holderAgentId"), "reservation", r.get("pathPattern"))));
-        var others = recentOtherEditors(projectId, path, agentId);
+        var others = recentOtherEditors(projectId, path, sessionId, null);
         if (!others.isEmpty()) {
             List<Object> sessions = new ArrayList<>(others.stream().map(o -> o.get("sessionId")).toList());
             sessions.add(sessionId);
@@ -158,12 +158,14 @@ public class ConflictService {
         return Map.of("recorded", true, "path", path, "conflicts", opened.size());
     }
 
-    private List<Map<String, Object>> recentOtherEditors(String projectId, String path, String agentId) {
+    /** Other live sessions that edited the path recently. Two sessions of the SAME agent also conflict. */
+    private List<Map<String, Object>> recentOtherEditors(String projectId, String path, String excludeSession, String excludeAgent) {
         return db.list("""
                 SELECT f.session_id, a.name AS agent_name FROM file_activity f
                 JOIN agent_session s ON s.id = f.session_id JOIN agent_instance a ON a.id = s.agent_id
-                WHERE f.project_id = ? AND f.path = ? AND s.status <> 'ENDED' AND s.agent_id IS DISTINCT FROM ?
-                  AND f.last_touched_at > now() - make_interval(mins => ?)""", projectId, path, agentId, OVERLAP_WINDOW_MINUTES);
+                WHERE f.project_id = ? AND f.path = ? AND s.status <> 'ENDED'
+                  AND f.session_id IS DISTINCT FROM ? AND s.agent_id IS DISTINCT FROM ?
+                  AND f.last_touched_at > now() - make_interval(mins => ?)""", projectId, path, excludeSession, excludeAgent, OVERLAP_WINDOW_MINUTES);
     }
 
     /** Absolute paths inside the project's repo are made repo-relative so different checkouts compare equal. */

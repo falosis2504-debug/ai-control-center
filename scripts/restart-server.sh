@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Dev helper: rebuild backend (+ optional frontend) and restart the control plane on :8080.
+# Dev helper: rebuild backend (unless --no-build) and restart the control plane on :8080.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT/backend"
-mvn -q -B package -DskipTests 2>&1 | grep -v "Picked up" || true
+if [ "${1:-}" != "--no-build" ]; then
+  cd "$ROOT/backend"
+  mvn -q -B package -DskipTests 2>&1 | grep -v "Picked up" || true
+fi
 pkill -f "acc-control-plane.jar" || true
 sleep 1
 mkdir -p "$ROOT/.run"

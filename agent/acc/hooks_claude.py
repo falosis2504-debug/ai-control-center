@@ -57,7 +57,7 @@ def handle(event: dict, client: Client = None, out=sys.stdout) -> int:
     if name == "SessionStart" or not st:
         pid = envinfo.find_ancestor(["claude"]) or envinfo.find_ancestor(["node"])
         cwd = event.get("cwd") or os.getcwd()
-        payload = {**ref, "name": "claude-code@" + envinfo.host()["hostname"], "host": envinfo.host(),
+        payload = {**ref, "name": os.environ.get("ACC_AGENT_NAME") or "claude-code@" + envinfo.host()["hostname"], "host": envinfo.host(),
                    "model": event.get("model"), "cwd": cwd, "pid": pid, "integrationLevel": "NATIVE",
                    "currentStep": "session " + str(event.get("source", "start"))}
         if os.environ.get("ACC_PROJECT"):

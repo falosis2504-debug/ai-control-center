@@ -60,7 +60,7 @@ void fmtNum
                 <td class="num"><span class="prog"><span class="bar"><i :style="{ width: pct(p) + '%' }" /></span>{{ p.taskDone }}/{{ p.taskTotal }}</span></td>
                 <td class="num" :title="`${p.taskRunning} running, ${p.taskBlocked} blocked, ${p.taskVerifying} verifying, ${p.taskReview} awaiting review`">
                   {{ p.taskRunning }} · <span :class="{ bad: p.taskBlocked }">{{ p.taskBlocked }}</span> · {{ p.taskVerifying }} · <b v-if="p.taskReview">{{ p.taskReview }}</b><span v-else>0</span></td>
-                <td class="ellipsis wrap" style="white-space:normal">
+                <td class="ellipsis wrap" style="white-space:normal;max-width:240px">
                   <div v-for="t in (p.currentTasks ?? []).slice(0, 3)" :key="t.id" class="row" style="height:24px">
                     <Status :value="t.status" /><a href="#" class="mono" @click.stop.prevent="openPanel({ type: 'task', id: t.id })">{{ t.key }}</a><span class="ellipsis grow">{{ t.title }}</span><span class="dim">{{ t.assignee ?? '' }}</span>
                   </div>
@@ -80,8 +80,8 @@ void fmtNum
           <table v-if="o?.runningRuns.length" class="tbl">
             <thead><tr><th>Task</th><th>Agent</th><th>Control</th><th>Signal</th><th>Running</th><th>Cost</th><th>Stop</th></tr></thead>
             <tbody><tr v-for="r in o.runningRuns" :key="r.id" tabindex="0" @click="openPanel({ type: 'task', id: r.taskId })" @keydown.enter="openPanel({ type: 'task', id: r.taskId })">
-              <td><span class="mono">{{ r.taskKey }}</span> <span class="ellipsis">{{ r.title }}</span> <span class="dim">#{{ r.attemptNo }}</span></td>
-              <td>{{ r.agentName }} <span class="dim">{{ r.model ?? '' }}</span></td>
+              <td style="max-width:240px" :title="r.title"><span class="mono">{{ r.taskKey }}</span> {{ r.title }} <span class="dim">#{{ r.attemptNo }}</span></td>
+              <td style="max-width:170px" :title="r.model">{{ r.agentName }}</td>
               <td><Status kind="control" :value="r.controlLevel" /></td>
               <td><Status v-if="r.liveness" kind="liveness" :value="r.liveness" /><span class="dim"> {{ ago(r.lastHeartbeatAt ?? r.lastActivityAt) }}</span></td>
               <td class="dim">{{ ago(r.startedAt).replace(' ago', '') }} · {{ r.toolCalls }} tools</td>

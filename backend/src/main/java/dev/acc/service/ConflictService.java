@@ -51,7 +51,8 @@ public class ConflictService {
         return db.list("""
                 SELECT c.*, p.key AS project_key FROM conflict c JOIN project p ON p.id = c.project_id
                 WHERE (?::text IS NULL OR c.project_id = ?) AND (?::text IS NULL OR c.status = ?) AND """ + Auth.scope("c.project_id") + """
-                ORDER BY c.created_at DESC LIMIT 300""", projectId, projectId, status, status);
+                  AND (?::text IS NOT NULL OR """ + Auth.active("c.project_id") + ")" + """
+                ORDER BY c.created_at DESC LIMIT 300""", projectId, projectId, status, status, projectId);
     }
 
     @Transactional

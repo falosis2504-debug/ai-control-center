@@ -59,8 +59,10 @@ const addItem = () => newItem.value.trim() && act(async () => { await api.post(`
 
     <div v-if="isOp" class="row wrap" style="margin-top:10px">
       <button v-for="s in allowedNext" :key="s" class="btn sm" :disabled="busy" @click="transition(s)">→ {{ TASK_STATUS[s].label }}</button>
-      <button v-if="t.assigneeType !== 'NONE'" class="btn sm" :disabled="busy" @click="unassign">Unassign</button>
-      <button v-if="t.assigneeType !== 'HUMAN'" class="btn sm" :disabled="busy" @click="takeMine">Assign to me</button>
+      <template v-if="!['DONE', 'CANCELLED'].includes(t.status)">
+        <button v-if="t.assigneeType !== 'NONE'" class="btn sm" :disabled="busy" @click="unassign">Unassign</button>
+        <button v-if="t.assigneeType !== 'HUMAN'" class="btn sm" :disabled="busy" @click="takeMine">Assign to me</button>
+      </template>
     </div>
 
     <TaskEvidence :t="t" @changed="load" />

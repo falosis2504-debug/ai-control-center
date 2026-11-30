@@ -4,8 +4,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 if [ "${1:-}" != "--no-build" ]; then
   cd "$ROOT/backend"
-  mvn -q -B package -DskipTests 2>&1 | grep -v "Picked up" || true
+  # fail loudly: never restart an old jar after a broken build
+  if ! mvn -q -B package -DskipTests > "$ROOT/.run/build.log" 2>&1; then
+    grep -E "ERROR" "$ROOT/.run/build.log" | head -20 >&2; echo "build failed; server NOT restarted (see .run/build.log)" >&2; exit 1
+  fi
 fi
+mkdir -p "$ROOT/.run"
 pkill -f "acc-control-plane.jar" || true
 sleep 1
 mkdir -p "$ROOT/.run"

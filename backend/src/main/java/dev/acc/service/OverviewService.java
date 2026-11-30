@@ -26,7 +26,7 @@ public class OverviewService {
     public Map<String, Object> overview() {
         Map<String, Object> o = new LinkedHashMap<>();
         // all aggregates are restricted to the caller's visible projects
-        String P = Auth.scope("id"), T = Auth.scope("project_id"), S = Auth.scope("project_id");
+        String P = Auth.scope("id"), T = Auth.scope("project_id") + " AND " + Auth.active("project_id"), S = T;
         o.put("counts", db.one(
                 "SELECT (SELECT count(*) FROM project WHERE status <> 'ARCHIVED' AND " + P + ") AS projects_total," +
                 " (SELECT count(*) FROM project WHERE status = 'ACTIVE' AND " + P + ") AS projects_active," +
@@ -44,7 +44,7 @@ public class OverviewService {
                 " (SELECT count(*) FROM task WHERE assignee_type = 'HUMAN' AND status NOT IN ('DONE','CANCELLED') AND " + T + ") AS human_tasks_open," +
                 " (SELECT count(*) FROM conflict WHERE status = 'OPEN' AND " + T + ") AS conflicts_open," +
                 " (SELECT count(*) FROM task t JOIN task_lease l ON l.task_id = t.id WHERE t.status IN ('ASSIGNED','RUNNING') AND l.expires_at <= now() AND "
-                        + Auth.scope("t.project_id") + ") AS tasks_orphaned").orElseThrow());
+                        + Auth.scope("t.project_id") + " AND " + Auth.active("t.project_id") + ") AS tasks_orphaned").orElseThrow());
         o.put("projects", db.list("""
                 SELECT p.id, p.key, p.name, p.phase, p.status,
                   (SELECT count(*) FROM task t WHERE t.project_id = p.id AND t.status <> 'CANCELLED') AS task_total,
@@ -77,27 +77,27 @@ public class OverviewService {
                   (SELECT count(*) FROM token_usage u WHERE u.run_id = r.id AND cost_status = 'UNPRICED') AS unpriced_records
                 FROM task_run r JOIN task t ON t.id = r.task_id JOIN project p ON p.id = r.project_id
                 LEFT JOIN agent_instance a ON a.id = r.agent_id LEFT JOIN agent_session s ON s.id = r.session_id
-                WHERE r.status = 'RUNNING' AND """ + Auth.scope("r.project_id") + """
+                WHERE r.status = 'RUNNING' AND """ + Auth.scope("r.project_id") + " AND " + Auth.active("r.project_id") + """
                 ORDER BY r.started_at"""));
         int maxQueue = policies.effective(null, null).intAt("review.maxQueuePerReviewer", 5);
         o.put("reviewLoad", db.list("""
                 SELECT coalesce(pr.name, '(unassigned reviewer)') AS reviewer, pr.status AS reviewer_status, count(*) AS queue,
                   min(t.updated_at) AS oldest
                 FROM task t LEFT JOIN principal pr ON pr.id = t.reviewer_id
-                WHERE t.status = 'REVIEW' AND """ + Auth.scope("t.project_id") + """
+                WHERE t.status = 'REVIEW' AND """ + Auth.scope("t.project_id") + " AND " + Auth.active("t.project_id") + """
                 GROUP BY 1, 2 ORDER BY 3 DESC"""));
         o.put("reviewQueueLimit", maxQueue);
         o.put("recentVerifications", db.list("""
                 SELECT v.id, v.kind, v.status, v.provenance, v.summary, v.created_at, t.key AS task_key, t.id AS task_id, pr.key AS project_key
                 FROM verification v JOIN task t ON t.id = v.task_id JOIN project pr ON pr.id = v.project_id
-                WHERE """ + Auth.scope("v.project_id") + " ORDER BY v.created_at DESC LIMIT 8"));
+                WHERE """ + Auth.scope("v.project_id") + " AND " + Auth.active("v.project_id") + " ORDER BY v.created_at DESC LIMIT 8"));
         o.put("recentCompleted", db.list("""
                 SELECT t.id, t.key, t.title, t.completed_at, p.key AS project_key FROM task t JOIN project p ON p.id = t.project_id
-                WHERE t.status = 'DONE' AND """ + Auth.scope("t.project_id") + """
+                WHERE t.status = 'DONE' AND """ + Auth.scope("t.project_id") + " AND " + Auth.active("t.project_id") + """
                 ORDER BY t.completed_at DESC NULLS LAST LIMIT 8"""));
         o.put("attention", db.list("""
                 SELECT t.id, t.key, t.title, t.status, t.blocker, t.updated_at, p.key AS project_key FROM task t JOIN project p ON p.id = t.project_id
-                WHERE t.status IN ('BLOCKED','FAILED','WAITING_APPROVAL','WAITING_INPUT') AND """ + Auth.scope("t.project_id") + """
+                WHERE t.status IN ('BLOCKED','FAILED','WAITING_APPROVAL','WAITING_INPUT') AND """ + Auth.scope("t.project_id") + " AND " + Auth.active("t.project_id") + """
                 ORDER BY t.priority, t.updated_at DESC LIMIT 10"""));
         o.put("nextUp", tasks.nextUp(8));
         o.put("recentEvents", db.list("""

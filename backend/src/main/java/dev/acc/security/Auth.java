@@ -63,6 +63,11 @@ public final class Auth {
 
     public static boolean unrestricted() { return current().projects() == null; }
 
+    /** Operational views hide archived projects (their data stays queryable by explicit project filter). */
+    public static String active(String column) {
+        return " " + column + " IN (SELECT id FROM project WHERE status <> 'ARCHIVED') ";
+    }
+
     public static Principal requireReviewer() {
         Principal p = current();
         if (!p.isHuman() || !p.isReviewer()) throw ApiException.forbidden("FORBIDDEN", "Human reviewer or operator role required");

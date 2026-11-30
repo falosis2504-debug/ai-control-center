@@ -121,6 +121,7 @@ public class ApprovalService {
                 FROM approval_request a JOIN project p ON p.id = a.project_id LEFT JOIN task t ON t.id = a.task_id
                 LEFT JOIN agent_instance ag ON ag.id = a.agent_id
                 WHERE (?::text IS NULL OR a.status = ?) AND (?::text IS NULL OR a.project_id = ?) AND """ + Auth.scope("a.project_id") + """
-                ORDER BY (a.status = 'PENDING') DESC, a.created_at DESC LIMIT 300""", status, status, projectId, projectId);
+                  AND (?::text IS NOT NULL OR """ + Auth.active("a.project_id") + ")" + """
+                ORDER BY (a.status = 'PENDING') DESC, a.created_at DESC LIMIT 300""", status, status, projectId, projectId, projectId);
     }
 }

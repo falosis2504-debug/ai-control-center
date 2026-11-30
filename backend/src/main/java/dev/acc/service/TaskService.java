@@ -70,6 +70,7 @@ public class TaskService {
         StringBuilder sql = new StringBuilder(TASK_SELECT).append(" WHERE ").append(Auth.scope("t.project_id"));
         Map<String, Object> p = new HashMap<>();
         if (f.get("projectId") != null) { sql.append(" AND t.project_id = :pid"); p.put("pid", projects.resolveId(f.get("projectId"))); }
+        else if (!"true".equals(f.get("includeArchived"))) sql.append(" AND").append(Auth.active("t.project_id"));
         if (f.get("status") != null) { sql.append(" AND t.status IN (:st)"); p.put("st", List.of(f.get("status").split(","))); }
         if ("true".equals(f.get("remaining"))) sql.append(" AND t.status NOT IN ('DONE','CANCELLED')");
         if (f.get("assigneeId") != null) { sql.append(" AND t.assignee_id = :aid"); p.put("aid", f.get("assigneeId")); }
@@ -170,6 +171,7 @@ public class TaskService {
             case "VERIFYING" -> "verification (acc verify / CI)";
             case "BLOCKED", "FAILED" -> t.get("ownerName") != null ? "owner: " + t.get("ownerName") : "operator";
             case "READY", "BACKLOG" -> "any agent";
+            case "DONE", "CANCELLED" -> "—";
             default -> t.get("assigneeName") != null ? String.valueOf(t.get("assigneeName")) : "-";
         });
     }
@@ -355,8 +357,9 @@ public class TaskService {
                 UPDATE task SET status = ?, updated_at = now(), version = version + 1,
                   started_at = CASE WHEN ? = 'RUNNING' AND started_at IS NULL THEN now() ELSE started_at END,
                   completed_at = CASE WHEN ? IN ('DONE','CANCELLED') THEN now() WHEN ? IN ('READY','BACKLOG','RUNNING') THEN NULL ELSE completed_at END,
-                  blocker = CASE WHEN ? IN ('BLOCKED','WAITING_INPUT','WAITING_APPROVAL','FAILED') THEN coalesce(?, blocker) ELSE NULL END
-                WHERE id = ?""", to, to, to, to, to, reason, id);
+                  blocker = CASE WHEN ? IN ('BLOCKED','WAITING_INPUT','WAITING_APPROVAL','FAILED') THEN coalesce(?, blocker) ELSE NULL END,
+                  next_action = CASE WHEN ? IN ('DONE','CANCELLED') THEN NULL WHEN ? = 'REVIEW' THEN 'human review' ELSE next_action END
+                WHERE id = ?""", to, to, to, to, to, reason, to, to, id);
         String type = switch (to) {
             case "RUNNING" -> "task.started";
             case "BLOCKED", "WAITING_INPUT" -> "task.blocked";

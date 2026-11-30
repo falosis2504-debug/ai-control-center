@@ -131,7 +131,7 @@ function budgetLine(b: any) {
 
     <h4>제어</h4>
     <p v-if="t.controls.note" class="dim" style="font-size:12px;margin:0 0 6px">{{ t.controls.note }}</p>
-    <div class="row wrap" v-if="isOp || isOwner || isReviewer">
+    <div class="row wrap" v-if="(isOp || isOwner || isReviewer) && (t.controls.stop || t.controls.resume || t.controls.retry || t.controls.cancel || t.status === 'REVIEW')">
       <input v-model="reason" class="input grow" placeholder="Reason / review note (audited)" aria-label="Reason" style="min-width:180px" />
       <button v-if="t.controls.stop && (isOp || isOwner)" class="btn sm" :disabled="busy" @click="act('stop', { reason: reason || 'stopped by operator' }, 'Stop requested')">⏸ Stop attempt</button>
       <button v-if="t.controls.resume && (isOp || isOwner)" class="btn sm" :disabled="busy" @click="act('resume', { note: reason || null }, 'Resumed')">▶ Resume</button>
@@ -142,7 +142,8 @@ function budgetLine(b: any) {
         <button class="btn sm danger" :disabled="busy" @click="review('FAILED')">✕ Request changes</button>
       </template>
     </div>
-    <p v-else class="dim" style="font-size:12px">Controls are available to operators, the task owner and reviewers.</p>
+    <p v-else-if="!(isOp || isOwner || isReviewer)" class="dim" style="font-size:12px">Controls are available to operators, the task owner and reviewers.</p>
+    <p v-else class="dim" style="font-size:12px">No control applies in status {{ t.status }}.</p>
   </div>
 </template>
 <style>

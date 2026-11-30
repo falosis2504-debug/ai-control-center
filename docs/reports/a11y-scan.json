@@ -1,0 +1,71 @@
+{
+ "before": {
+  "dark label-content-name-mismatch": {
+   "impact": "serious",
+   "pages": 15,
+   "sample": ".search-btn"
+  },
+  "dark color-contrast": {
+   "impact": "serious",
+   "pages": 4,
+   "sample": ".primary"
+  },
+  "dark scrollable-region-focusable": {
+   "impact": "serious",
+   "pages": 2,
+   "sample": "section:nth-child(1) > .tbl-wrap"
+  },
+  "light label-content-name-mismatch": {
+   "impact": "serious",
+   "pages": 15,
+   "sample": ".search-btn"
+  },
+  "light scrollable-region-focusable": {
+   "impact": "serious",
+   "pages": 2,
+   "sample": "section:nth-child(1) > .tbl-wrap"
+  }
+ },
+ "after": {},
+ "keyboard": {
+  "tabReachesRow": true,
+  "jMovesFocus": true,
+  "enterOpensPanel": true,
+  "escClosesPanel": true,
+  "ctrlKFocusesSearch": true,
+  "gmNavigates": true,
+  "focusRingVisible": true
+ },
+ "mobileSmallTargets": [
+  {
+   "el": "Skip to content",
+   "w": 1,
+   "h": 1
+  },
+  {
+   "el": "AI Control Center home",
+   "w": 18,
+   "h": 26
+  },
+  {
+   "el": "\u2315Search projects, tasks,",
+   "w": 245,
+   "h": 30
+  },
+  {
+   "el": "ACC-9",
+   "w": 36,
+   "h": 17
+  },
+  {
+   "el": "ACC-1",
+   "w": 36,
+   "h": 17
+  },
+  {
+   "el": "timeline \u2192",
+   "w": 60,
+   "h": 17
+  }
+ ]
+}

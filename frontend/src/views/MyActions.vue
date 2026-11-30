@@ -38,7 +38,8 @@ async function resolveConflict(c: any) { await api.post(`/conflicts/${c.id}/reso
         </div>
       </section>
       <section class="section"><h2>사용자 담당 작업 <span class="tag">{{ d.humanTasks.length }}</span></h2><TaskTable :rows="d.humanTasks" show-project empty="No tasks assigned to humans." /></section>
-      <section class="section"><h2>검토 대기 (REVIEW)</h2><TaskTable :rows="d.review" show-project empty="Nothing waiting for review." /></section>
+      <section class="section"><h2>검토 대기 (REVIEW) <span class="dim" style="text-transform:none;letter-spacing:0">— accept/reject in the task panel; agents cannot review</span></h2><TaskTable :rows="d.review" show-project empty="Nothing waiting for review." /></section>
+      <section class="section"><h2>검증 중 (VERIFYING) <span class="dim" style="text-transform:none;letter-spacing:0">— needs an observed check (acc verify / CI)</span></h2><TaskTable :rows="d.verifying" show-project empty="Nothing waiting for verification." /></section>
       <section class="section"><h2>개입 요청: 차단 · 실패 · 입력 대기</h2><TaskTable :rows="d.blocked" show-project empty="Nothing blocked." /></section>
       <section class="section"><h2>재배정 필요 (orphaned)</h2><TaskTable :rows="d.orphaned" show-project empty="No orphaned work." /></section>
       <section class="section"><h2>충돌</h2>

@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, qs } from '../api'
 import { onLive } from '../live'
 import { openPanel } from '../ui'
-import { ago, dt, fmtNum, usd } from '../meta'
+import { ago, dt, fmtNum, usd, money } from '../meta'
+import { ui, toast } from '../ui'
 import Status from '../components/Status.vue'
 import Empty from '../components/Empty.vue'
 
@@ -26,6 +27,8 @@ async function load() {
 onMounted(async () => { projects.value = await api.get('/projects'); load() })
 watch([tab, projectId, type, days], () => { rows.value = null; router.replace({ query: { tab: tab.value } }); load() })
 onLive(load)
+const sf = ref({ provider: '', periodStart: '', periodEnd: '', amount: '', currency: 'USD', source: '', projectId: '' })
+async function settle() { try { await api.post('/usage/settlements', { ...sf.value, projectId: sf.value.projectId || projectId.value || null }); toast('Settlement recorded'); load() } catch (e: any) { toast(e.code + ': ' + e.message, 'bad') } }
 const maxDay = computed(() => Math.max(1, ...(usage.value?.byDay ?? []).map((d: any) => d.tokens)))
 const tabs = { timeline: '이벤트 타임라인', logs: '실행 로그', errors: '오류 및 장애', conflicts: '충돌', usage: '토큰 및 비용' } as Record<string, string>
 </script>
@@ -93,6 +96,25 @@ const tabs = { timeline: '이벤트 타임라인', logs: '실행 로그', errors
             <div v-for="d in usage.byDay" :key="d.day" class="bcol" :title="d.day + ': ' + d.tokens + ' tokens'"><i :style="{ height: (d.tokens * 100 / maxDay) + '%' }" /><span>{{ String(d.day).slice(5) }}</span></div>
             <Empty v-if="!usage.byDay.length" text="No usage recorded in range." />
           </div></section>
+        <section class="section"><h2>Cost by certainty</h2>
+          <div class="tbl-wrap" tabindex="0" role="region" aria-label="Cost by certainty"><table class="tbl"><thead><tr><th>Kind</th><th>Status</th><th>Currency</th><th>Records</th><th>Tokens</th><th>Amount</th></tr></thead>
+            <tbody><tr v-for="c in usage.byCostStatus" :key="c.usageKind + c.costStatus + c.currency" style="cursor:default"><td>{{ c.usageKind }}</td><td><Status kind="cost" :value="c.costStatus" /></td>
+              <td>{{ c.currency ?? '—' }}</td><td class="num">{{ c.records }}</td><td class="num">{{ fmtNum(c.tokens) }}</td><td class="num">{{ c.costStatus === 'UNPRICED' ? 'unknown' : money(c.amount, c.currency) }}</td></tr></tbody></table></div>
+          <h2 style="margin-top:14px">Settled (provider invoices) <span class="dim" style="text-transform:none;letter-spacing:0">— entered by operators; compare with provisional</span></h2>
+          <div class="tbl-wrap" tabindex="0" role="region" aria-label="Settlements"><table v-if="usage.settlements.length" class="tbl"><thead><tr><th>Provider</th><th>Period</th><th>Amount</th><th>Source</th></tr></thead>
+            <tbody><tr v-for="x in usage.settlements" :key="x.id" style="cursor:default"><td>{{ x.providerId }}</td><td>{{ x.periodStart }} → {{ x.periodEnd }}</td><td class="num">{{ money(x.amount, x.currency) }}</td><td class="dim">{{ x.source }}</td></tr></tbody></table>
+            <div v-else class="empty">No settled amounts recorded.</div></div>
+          <form v-if="ui.me?.role === 'OPERATOR'" class="row wrap" style="margin-top:8px" @submit.prevent="settle">
+            <input v-model="sf.provider" class="input" placeholder="provider" required aria-label="Provider" style="width:110px" /><input v-model="sf.periodStart" class="input" placeholder="from YYYY-MM-DD" required aria-label="Period start" style="width:130px" />
+            <input v-model="sf.periodEnd" class="input" placeholder="to YYYY-MM-DD" required aria-label="Period end" style="width:130px" /><input v-model="sf.amount" class="input num" placeholder="amount" required aria-label="Amount" style="width:90px" />
+            <input v-model="sf.currency" class="input" aria-label="Currency" style="width:60px" /><input v-model="sf.source" class="input grow" placeholder="invoice / export reference" required aria-label="Source" /><button class="btn">Record</button></form>
+        </section>
+        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr))">
+          <section class="section"><h2>By owner (accountable human)</h2><div class="tbl-wrap" tabindex="0" role="region" aria-label="By owner"><table class="tbl"><thead><tr><th>Owner</th><th>Tokens</th><th>Cost</th></tr></thead>
+            <tbody><tr v-for="o in usage.byOwner" :key="o.owner + o.currency" style="cursor:default"><td>{{ o.owner }}</td><td class="num">{{ fmtNum(o.tokens) }}</td><td class="num">{{ money(o.amount, o.currency) }}</td></tr></tbody></table></div></section>
+          <section class="section"><h2>By task</h2><div class="tbl-wrap" tabindex="0" role="region" aria-label="By task"><table class="tbl"><thead><tr><th>Task</th><th>Attempts</th><th>Tokens</th><th>Cost</th></tr></thead>
+            <tbody><tr v-for="t in usage.byTask" :key="t.taskKey + t.currency" style="cursor:default"><td><span class="mono">{{ t.taskKey }}</span> <span class="dim ellipsis">{{ t.title }}</span></td><td class="num">{{ t.runs }}</td><td class="num">{{ fmtNum(t.tokens) }}</td><td class="num">{{ money(t.amount, t.currency) }}</td></tr></tbody></table></div></section>
+        </div>
         <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(340px, 1fr))">
           <section class="section"><h2>By provider / model</h2><div class="tbl-wrap" tabindex="0" role="region" aria-label="Table"><table class="tbl"><thead><tr><th>Provider</th><th>Model</th><th>In</th><th>Out</th><th>Cache r/w</th><th>Cost</th><th>Source</th></tr></thead>
             <tbody><tr v-for="m in usage.byModel" :key="m.providerId + m.model"><td>{{ m.providerId }}</td><td class="mono">{{ m.model }}</td><td class="num">{{ fmtNum(m.inputTokens) }}</td><td class="num">{{ fmtNum(m.outputTokens) }}</td>

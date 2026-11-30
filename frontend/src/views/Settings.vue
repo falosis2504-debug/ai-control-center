@@ -6,6 +6,7 @@ import { ui, toast } from '../ui'
 import { ago } from '../meta'
 import Status from '../components/Status.vue'
 import Empty from '../components/Empty.vue'
+import PolicyPanel from '../components/PolicyPanel.vue'
 
 const route = useRoute(); const router = useRouter()
 const tab = ref(String(route.query.tab ?? 'providers'))
@@ -20,6 +21,8 @@ async function load() {
   else if (tab.value === 'skills') { rows.value = await api.get('/skills'); skillExec.value = await api.get('/skill-executions') }
   else if (tab.value === 'tokens') rows.value = await api.get('/tokens')
   else if (tab.value === 'audit') rows.value = await api.get('/audit')
+  else if (tab.value === 'prices') rows.value = await api.get('/prices')
+  else if (tab.value === 'policy') rows.value = []
   else { settings.value = await api.get('/settings'); rows.value = [] }
 }
 onMounted(load)
@@ -29,8 +32,13 @@ async function issue() {
 }
 async function revoke(t: any) { if (confirm('Revoke token ' + t.tokenPrefix + '…? Agents using it will lose access.')) { await api.del('/tokens/' + t.id); load() } }
 async function saveSetting(k: string, v: string) { try { settings.value = await api.put('/settings/' + encodeURIComponent(k), { value: v }); toast('Saved ' + k) } catch (e: any) { toast(e.message, 'bad') } }
+const pf = ref({ model: '', provider: '', currency: 'USD', inputPerMtok: '', outputPerMtok: '', cacheReadPerMtok: '', cacheWritePerMtok: '', version: '', source: '', effectiveFrom: '' })
+async function addPrice() {
+  try { await api.post('/prices', Object.fromEntries(Object.entries(pf.value).filter(([, v]) => v !== ''))); toast('Price added'); load() } catch (e: any) { toast(e.code + ': ' + e.message, 'bad') }
+}
+async function trust(s: any, status: string) { try { await api.post(`/extensions/${s.id}/trust`, { status }); load() } catch (e: any) { toast(e.code + ': ' + e.message, 'bad') } }
 async function addSkill() { try { await api.post('/skills', skf.value); skf.value = { name: '', description: '', location: '', providerScope: '*' }; load() } catch (e: any) { toast(e.message, 'bad') } }
-const tabs = { providers: 'Provider 관리', skills: 'Skill Registry', settings: '실행 환경 · 정책', tokens: '보안 · 토큰', audit: '감사 로그' } as Record<string, string>
+const tabs = { providers: 'Provider 관리', policy: '정책 버전', prices: '가격표', skills: 'Skill · MCP 공급망', settings: '실행 환경 설정', tokens: '보안 · 토큰', audit: '감사 로그' } as Record<string, string>
 </script>
 <template>
   <div class="page">
@@ -49,14 +57,44 @@ const tabs = { providers: 'Provider 관리', skills: 'Skill Registry', settings:
       </table>
     </div>
 
+    <PolicyPanel v-else-if="tab === 'policy'" />
+
+    <template v-else-if="tab === 'prices'">
+      <form v-if="ui.me?.role === 'OPERATOR'" class="row wrap" style="margin-bottom:10px" @submit.prevent="addPrice">
+        <input v-model="pf.model" class="input mono" placeholder="model (or prefix*)" required aria-label="Model" />
+        <input v-model="pf.provider" class="input" placeholder="provider (optional)" aria-label="Provider" style="width:120px" />
+        <input v-model="pf.currency" class="input" style="width:64px" aria-label="Currency" />
+        <input v-model="pf.inputPerMtok" class="input num" placeholder="in /1M" required aria-label="Input price per million tokens" style="width:80px" />
+        <input v-model="pf.outputPerMtok" class="input num" placeholder="out /1M" required aria-label="Output price per million tokens" style="width:80px" />
+        <input v-model="pf.cacheReadPerMtok" class="input num" placeholder="cache r" aria-label="Cache read price" style="width:72px" />
+        <input v-model="pf.cacheWritePerMtok" class="input num" placeholder="cache w" aria-label="Cache write price" style="width:72px" />
+        <input v-model="pf.version" class="input" placeholder="price list version" required aria-label="Version" style="width:130px" />
+        <input v-model="pf.effectiveFrom" class="input" placeholder="effective from (ISO)" aria-label="Effective from" style="width:170px" />
+        <input v-model="pf.source" class="input grow" placeholder="source (URL / contract)" aria-label="Source" />
+        <button class="btn primary">Add price</button>
+      </form>
+      <p class="dim" style="font-size:12px">Usage is priced with the version effective at usage time (stored per record). No price → cost stays “unpriced”, never 0. Settled invoice amounts are entered under Observability → 토큰 및 비용.</p>
+      <div class="tbl-wrap" tabindex="0" role="region" aria-label="Price book"><Empty v-if="!rows" loading />
+        <table v-else-if="rows.length" class="tbl"><thead><tr><th>Model</th><th>Provider</th><th>Currency</th><th>In/1M</th><th>Out/1M</th><th>Cache r/w</th><th>Version</th><th>Effective from</th><th>Source</th></tr></thead>
+          <tbody><tr v-for="p in rows" :key="p.id" style="cursor:default"><td class="mono">{{ p.model }}</td><td>{{ p.providerId ?? 'any' }}</td><td>{{ p.currency }}</td><td class="num">{{ p.inputPerMtok }}</td><td class="num">{{ p.outputPerMtok }}</td>
+            <td class="num">{{ p.cacheReadPerMtok ?? '—' }}/{{ p.cacheWritePerMtok ?? '—' }}</td><td>{{ p.version }}</td><td class="dim">{{ p.effectiveFrom }}</td><td class="dim ellipsis">{{ p.source }}</td></tr></tbody></table>
+        <Empty v-else text="No prices configured: all usage is shown as unpriced." /></div>
+    </template>
+
     <template v-else-if="tab === 'skills'">
       <form v-if="ui.me?.role !== 'VIEWER'" class="row wrap" style="margin-bottom:10px" @submit.prevent="addSkill">
+        <span class="dim" style="font-size:12px">Inventory comes from <span class="mono">acc scan-extensions</span> (hashes; changed content returns to UNREVIEWED). Manual:</span>
         <input v-model="skf.name" class="input" placeholder="skill name" required aria-label="Skill name" /><input v-model="skf.description" class="input grow" placeholder="description" aria-label="Description" />
         <input v-model="skf.location" class="input mono" placeholder="path to SKILL.md" aria-label="Location" /><input v-model="skf.providerScope" class="input" style="width:110px" aria-label="Provider scope" /><button class="btn">Register</button>
       </form>
       <div class="tbl-wrap" tabindex="0" role="region" aria-label="Table"><Empty v-if="!rows" loading />
-        <table v-else-if="rows.length" class="tbl"><thead><tr><th>Skill</th><th>Scope</th><th style="width:40%">Description</th><th>Location</th><th>Executions</th><th>Last used</th></tr></thead>
-          <tbody><tr v-for="s in rows" :key="s.id"><td class="mono">{{ s.name }}</td><td>{{ s.providerScope }}</td><td class="ellipsis">{{ s.description }}</td><td class="mono dim ellipsis">{{ s.location }}</td><td class="num">{{ s.executions }}</td><td class="dim">{{ ago(s.lastUsedAt) }}</td></tr></tbody></table>
+        <table v-else-if="rows.length" class="tbl"><thead><tr><th>Kind</th><th>Name</th><th>Trust</th><th>Version · hash</th><th style="width:28%">Description</th><th>Permissions</th><th>Seen</th><th>Used</th><th></th></tr></thead>
+          <tbody><tr v-for="s in rows" :key="s.id" style="cursor:default"><td><span class="tag">{{ s.kind }}</span></td><td class="mono" :title="s.location">{{ s.name }}</td>
+            <td><span class="tag" :class="s.trustStatus === 'APPROVED' ? '' : s.trustStatus === 'BLOCKED' ? 'bad' : 'warn'">{{ s.trustStatus }}</span></td>
+            <td class="mono dim" style="font-size:11px">{{ s.version ?? '—' }} · {{ s.contentHash?.slice(0, 10) ?? '—' }}</td><td class="ellipsis">{{ s.description }}</td>
+            <td class="mono dim ellipsis" style="font-size:11px">{{ (s.permissions ?? []).join(', ') || '—' }}</td><td class="dim">{{ ago(s.lastSeenAt) }}</td><td class="num">{{ s.executions }}</td>
+            <td><template v-if="ui.me?.role === 'OPERATOR'"><button v-if="s.trustStatus !== 'APPROVED'" class="btn sm" @click="trust(s, 'APPROVED')">Approve</button>
+              <button v-if="s.trustStatus !== 'BLOCKED'" class="btn sm danger" @click="trust(s, 'BLOCKED')">Block</button></template></td></tr></tbody></table>
         <Empty v-else text="No skills registered (executions are still recorded when hooks observe them)." /></div>
       <section class="section"><h2>Skill execution history</h2>
         <div class="tbl-wrap" tabindex="0" role="region" aria-label="Skill executions"><table v-if="skillExec.length" class="tbl"><thead><tr><th>Skill</th><th>Phase</th><th>Task</th><th>Status</th><th>Source</th><th>Reason / result</th><th>When</th></tr></thead>
@@ -88,8 +126,9 @@ const tabs = { providers: 'Provider 관리', skills: 'Skill Registry', settings:
     </template>
 
     <div v-else-if="tab === 'audit' && ui.me?.role === 'OPERATOR'" class="tbl-wrap"><Empty v-if="!rows" loading />
-      <table v-else-if="rows.length" class="tbl"><thead><tr><th>When</th><th>Principal</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
-        <tbody><tr v-for="a in rows" :key="a.id"><td class="dim">{{ ago(a.createdAt) }}</td><td class="mono">{{ a.principalId }}</td><td>{{ a.action }}</td><td class="mono">{{ a.targetType }} {{ a.targetId }}</td><td class="mono dim ellipsis">{{ JSON.stringify(a.detail) }}</td></tr></tbody></table>
+      <table v-else-if="rows.length" class="tbl"><thead><tr><th>When</th><th>Who</th><th>Role</th><th>Action</th><th>Task</th><th>Target</th><th>Detail</th></tr></thead>
+        <tbody><tr v-for="a in rows" :key="a.id" style="cursor:default"><td class="dim">{{ ago(a.createdAt) }}</td><td>{{ a.principalName ?? a.principalId }}</td><td><span class="tag">{{ a.role ?? '—' }}</span></td>
+          <td>{{ a.action }}</td><td class="mono">{{ a.taskKey ?? '—' }}</td><td class="mono dim">{{ a.targetType }} {{ a.targetId }}</td><td class="mono dim ellipsis">{{ JSON.stringify(a.detail) }}</td></tr></tbody></table>
       <Empty v-else text="No audit entries." /></div>
   </div>
 </template>

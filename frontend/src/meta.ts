@@ -9,12 +9,55 @@ export const TASK_STATUS: Record<string, Meta> = {
   BLOCKED: { label: 'Blocked', ko: '차단', glyph: '■', tone: 'bad' },
   WAITING_APPROVAL: { label: 'Needs approval', ko: '승인 대기', glyph: '⏸', tone: 'wait' },
   WAITING_INPUT: { label: 'Needs input', ko: '입력 대기', glyph: '?', tone: 'wait' },
-  REVIEW: { label: 'Review', ko: '검토', glyph: '◎', tone: 'review' },
+  VERIFYING: { label: 'Verifying', ko: '검증 중', glyph: '◔', tone: 'review', hint: 'Agent reported completion; required checks are pending' },
+  REVIEW: { label: 'Needs review', ko: '검토 대기', glyph: '◎', tone: 'review' },
   DONE: { label: 'Done', ko: '완료', glyph: '✓', tone: 'ok' },
   FAILED: { label: 'Failed', ko: '실패', glyph: '✕', tone: 'bad' },
   CANCELLED: { label: 'Cancelled', ko: '취소', glyph: '–', tone: 'idle' },
 }
-export const TASK_ORDER = ['BACKLOG', 'READY', 'ASSIGNED', 'RUNNING', 'WAITING_APPROVAL', 'WAITING_INPUT', 'BLOCKED', 'REVIEW', 'FAILED', 'DONE', 'CANCELLED']
+export const TASK_ORDER = ['BACKLOG', 'READY', 'ASSIGNED', 'RUNNING', 'WAITING_APPROVAL', 'WAITING_INPUT', 'BLOCKED', 'VERIFYING', 'REVIEW', 'FAILED', 'DONE', 'CANCELLED']
+
+// The 8 user-facing meanings, each a group of fine-grained statuses
+export const PHASES: Record<string, Meta & { statuses: string[] }> = {
+  WAITING: { label: 'Waiting', ko: '대기', glyph: '○', tone: 'idle', statuses: ['BACKLOG', 'READY', 'ASSIGNED'] },
+  RUNNING: { label: 'Running', ko: '실행 중', glyph: '▶', tone: 'run', statuses: ['RUNNING'] },
+  BLOCKED: { label: 'Blocked', ko: '차단', glyph: '■', tone: 'bad', statuses: ['BLOCKED', 'WAITING_APPROVAL', 'WAITING_INPUT'] },
+  VERIFYING: { label: 'Verifying', ko: '검증 중', glyph: '◔', tone: 'review', statuses: ['VERIFYING'] },
+  REVIEW: { label: 'Needs review', ko: '검토 대기', glyph: '◎', tone: 'review', statuses: ['REVIEW'] },
+  DONE: { label: 'Done', ko: '완료', glyph: '✓', tone: 'ok', statuses: ['DONE'] },
+  FAILED: { label: 'Failed', ko: '실패', glyph: '✕', tone: 'bad', statuses: ['FAILED'] },
+  CANCELLED: { label: 'Cancelled', ko: '취소', glyph: '–', tone: 'idle', statuses: ['CANCELLED'] },
+}
+
+export const RUN_STATUS: Record<string, Meta> = {
+  RUNNING: { label: 'Running', ko: '실행 중', glyph: '▶', tone: 'run' },
+  COMPLETED: { label: 'Completion reported', ko: '완료 보고', glyph: '✓', tone: 'ready', hint: 'The agent reported completion; see verification for the verdict' },
+  FAILED: { label: 'Failed', ko: '실패', glyph: '✕', tone: 'bad' },
+  CANCELLED: { label: 'Stopped (confirmed)', ko: '중단 확인됨', glyph: '⏹', tone: 'idle' },
+  ABANDONED: { label: 'Abandoned', ko: '중단(이탈)', glyph: '◌', tone: 'wait', hint: 'Session ended / lease expired / reassigned' },
+  HANDED_OFF: { label: 'Handed off', ko: '인수인계', glyph: '⇄', tone: 'ready' },
+  RELEASED: { label: 'Released', ko: '반납', glyph: '↩', tone: 'idle' },
+}
+export const CONTROL: Record<string, Meta> = {
+  CONTROLLED: { label: 'Enforceable', ko: '제어 가능', glyph: '⛭', tone: 'ok', hint: 'Stop / limits are enforced on the executor (wrapper kills the process, Claude hook stops the agent)' },
+  OBSERVE_ONLY: { label: 'Observe only', ko: '관측 전용', glyph: '👁', tone: 'wait', hint: 'Stop requests are recorded but cannot be enforced on this executor' },
+}
+export const VERIFICATION: Record<string, Meta> = {
+  PASSED: { label: 'Passed', ko: '통과', glyph: '✓', tone: 'ok' },
+  FAILED: { label: 'Failed', ko: '실패', glyph: '✕', tone: 'bad' },
+  ERROR: { label: 'Error', ko: '오류', glyph: '!', tone: 'bad' },
+  SKIPPED: { label: 'Skipped', ko: '생략', glyph: '–', tone: 'idle' },
+}
+export const COST_STATUS: Record<string, Meta> = {
+  PROVISIONAL: { label: 'provisional', ko: '잠정(가격표)', glyph: '≈', tone: 'ready', hint: 'Computed from the price book version effective at usage time' },
+  REPORTED: { label: 'reported', ko: '공급자 보고', glyph: '◉', tone: 'ok' },
+  UNPRICED: { label: 'unpriced', ko: '가격 미상', glyph: '?', tone: 'wait', hint: 'No price known: not counted as 0' },
+}
+export function money(amount?: number | string | null, currency?: string | null): string {
+  if (amount === null || amount === undefined) return 'n/a'
+  const n = Number(amount)
+  return (currency && currency !== 'USD' ? currency + ' ' : '$') + (n < 1 && n > 0 ? n.toFixed(4) : n.toFixed(2))
+}
 
 // Session: lifecycle (status) and liveness are shown separately; liveness problems never read as "failed".
 export const LIVENESS: Record<string, Meta> = {

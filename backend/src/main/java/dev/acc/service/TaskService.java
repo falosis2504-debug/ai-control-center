@@ -74,6 +74,9 @@ public class TaskService {
         if ("true".equals(f.get("remaining"))) sql.append(" AND t.status NOT IN ('DONE','CANCELLED')");
         if (f.get("assigneeId") != null) { sql.append(" AND t.assignee_id = :aid"); p.put("aid", f.get("assigneeId")); }
         if (f.get("assigneeType") != null) { sql.append(" AND t.assignee_type = :at"); p.put("at", f.get("assigneeType")); }
+        if (f.get("reviewerId") != null) { sql.append(" AND t.reviewer_id = :rev"); p.put("rev", "me".equals(f.get("reviewerId")) ? Auth.current().id() : f.get("reviewerId")); }
+        if (f.get("ownerId") != null) { sql.append(" AND t.owner_id = :own"); p.put("own", "me".equals(f.get("ownerId")) ? Auth.current().id() : f.get("ownerId")); }
+        if (f.get("risk") != null) { sql.append(" AND t.risk = :risk"); p.put("risk", f.get("risk")); }
         if (f.get("priority") != null) { sql.append(" AND t.priority IN (:pr)"); p.put("pr", List.of(f.get("priority").split(","))); }
         if (f.get("provider") != null) {
             sql.append(" AND t.assignee_type = 'AGENT' AND EXISTS (SELECT 1 FROM agent_instance a WHERE a.id = t.assignee_id AND a.provider_id = :prov)");

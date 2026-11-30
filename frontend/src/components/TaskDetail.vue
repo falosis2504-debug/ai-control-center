@@ -8,6 +8,7 @@ import Status from './Status.vue'
 import Progress from './Progress.vue'
 import Who from './Who.vue'
 import Empty from './Empty.vue'
+import TaskEvidence from './TaskEvidence.vue'
 
 const props = defineProps<{ id: string }>()
 const t = ref<any>(null); const err = ref(''); const busy = ref(false)
@@ -19,8 +20,8 @@ onLive(load, m => m.taskId === props.id || m.eventType.startsWith('approval') ||
 const isOp = computed(() => ui.me?.role === 'OPERATOR')
 const remaining = computed(() => (t.value?.checklist ?? []).filter((c: any) => !c.done))
 const allowedNext = computed(() => {
-  const m: Record<string, string[]> = { BACKLOG: ['READY', 'CANCELLED'], READY: ['BACKLOG', 'CANCELLED'], ASSIGNED: ['READY', 'CANCELLED'], RUNNING: ['BLOCKED', 'REVIEW', 'DONE', 'FAILED'],
-    BLOCKED: ['READY', 'RUNNING', 'CANCELLED'], WAITING_APPROVAL: [], WAITING_INPUT: ['RUNNING', 'BLOCKED'], REVIEW: ['DONE', 'RUNNING'], FAILED: ['READY', 'CANCELLED'], DONE: ['READY'], CANCELLED: ['BACKLOG'] }
+  const m: Record<string, string[]> = { BACKLOG: ['READY', 'CANCELLED'], READY: ['BACKLOG', 'CANCELLED'], ASSIGNED: ['READY', 'CANCELLED'], RUNNING: ['BLOCKED', 'FAILED'],
+    BLOCKED: ['READY', 'CANCELLED'], WAITING_APPROVAL: [], WAITING_INPUT: ['RUNNING', 'BLOCKED'], VERIFYING: [], REVIEW: [], FAILED: ['CANCELLED'], DONE: ['READY'], CANCELLED: [] }
   return m[t.value?.status] ?? []
 })
 async function act(fn: () => Promise<any>, ok: string) {
@@ -39,7 +40,7 @@ const addItem = () => newItem.value.trim() && act(async () => { await api.post(`
   <div v-if="err" class="banner bad">{{ err }}</div>
   <Empty v-else-if="!t" loading :rows="8" />
   <div v-else>
-    <div class="row wrap" style="gap:6px"><span class="mono dim">{{ t.key }}</span><Status :value="t.status" /><span class="prio" :class="t.priority">{{ t.priority }}</span>
+    <div class="row wrap" style="gap:6px"><span class="mono dim">{{ t.key }}</span><Status :value="t.status" /><span class="prio" :class="t.priority">{{ t.priority }}</span><Status kind="phase" :value="t.phase" ko />
       <span class="tag">{{ t.type }}</span><router-link :to="'/projects/' + t.projectKey" class="dim">{{ t.projectName }}</router-link></div>
     <h3>{{ t.title }}</h3>
     <div v-if="t.orphaned" class="banner warn">⚠ Orphaned: assignee's lease expired or its session ended. Reassign, or another agent may claim it.</div>
@@ -61,6 +62,8 @@ const addItem = () => newItem.value.trim() && act(async () => { await api.post(`
       <button v-if="t.assigneeType !== 'NONE'" class="btn sm" :disabled="busy" @click="unassign">Unassign</button>
       <button v-if="t.assigneeType !== 'HUMAN'" class="btn sm" :disabled="busy" @click="takeMine">Assign to me</button>
     </div>
+
+    <TaskEvidence :t="t" @changed="load" />
 
     <template v-if="t.description"><h4>Purpose</h4><div style="white-space:pre-wrap">{{ t.description }}</div></template>
     <template v-if="t.acceptanceCriteria"><h4>Acceptance criteria</h4><div style="white-space:pre-wrap">{{ t.acceptanceCriteria }}</div></template>

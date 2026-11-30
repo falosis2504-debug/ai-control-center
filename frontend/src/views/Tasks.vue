@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, qs } from '../api'
 import { onLive } from '../live'
 import { ui, openPanel } from '../ui'
-import { TASK_STATUS, TASK_ORDER } from '../meta'
+import { TASK_STATUS, TASK_ORDER, PHASES } from '../meta'
+import { toast } from '../ui'
 import TaskTable from '../components/TaskTable.vue'
 import Status from '../components/Status.vue'
 import Who from '../components/Who.vue'
@@ -14,7 +15,22 @@ import Empty from '../components/Empty.vue'
 const route = useRoute(); const router = useRouter()
 const view = ref<'table' | 'kanban' | 'deps'>((route.query.view as any) ?? 'table')
 const projects = ref<any[]>([]); const agents = ref<any[]>([])
-const f = ref({ projectId: String(route.query.projectId ?? ''), status: String(route.query.status ?? ''), priority: '', assigneeType: '', provider: '', q: '', remaining: route.query.remaining === 'true' })
+const q0 = route.query
+const f = ref({ projectId: String(q0.projectId ?? ''), status: String(q0.status ?? ''), priority: String(q0.priority ?? ''), assigneeType: String(q0.assigneeType ?? ''),
+  provider: String(q0.provider ?? ''), q: String(q0.q ?? ''), remaining: q0.remaining === 'true', reviewerId: String(q0.reviewerId ?? ''), ownerId: String(q0.ownerId ?? ''), risk: String(q0.risk ?? '') })
+// saved views (server-side, per user); a default view applies when the page opens without explicit filters
+const views = ref<any[]>([])
+const viewName = ref('')
+async function loadViews() { views.value = await api.get('/views?route=tasks') }
+function applyView(v: any) { Object.assign(f.value, { projectId: '', status: '', priority: '', assigneeType: '', provider: '', q: '', remaining: false, reviewerId: '', ownerId: '', risk: '' }, v.query.filters ?? {}); if (v.query.view) view.value = v.query.view }
+async function saveView(isDefault: boolean) {
+  const name = viewName.value.trim() || (isDefault ? 'default' : '')
+  if (!name) { toast('Name the view first', 'bad'); return }
+  await api.post('/views', { name, route: 'tasks', isDefault, query: { filters: f.value, view: view.value } })
+  viewName.value = ''; await loadViews(); toast('View saved' + (isDefault ? ' as default' : ''))
+}
+async function deleteView(v: any) { await api.del('/views/' + v.id); await loadViews() }
+function setPhase(ph: string) { f.value.status = ph ? PHASES[ph].statuses.join(',') : '' }
 const rows = ref<any[] | null>(null)
 const graph = ref<any[]>([])
 
@@ -23,7 +39,14 @@ async function load() {
   rows.value = await api.get('/tasks' + qs(params))
   if (view.value === 'deps') graph.value = await api.get('/tasks/graph' + qs({ projectId: f.value.projectId }))
 }
-onMounted(async () => { [projects.value, agents.value] = await Promise.all([api.get('/projects'), api.get('/providers')]); load() })
+onMounted(async () => {
+  [projects.value, agents.value] = await Promise.all([api.get('/projects'), api.get('/providers')])
+  await loadViews()
+  const explicit = Object.keys(route.query).some(k => k !== 'view')
+  const def = views.value.find(v => v.isDefault)
+  if (!explicit && def) applyView(def)
+  load()
+})
 let t: number | undefined
 watch(f, () => { clearTimeout(t); t = window.setTimeout(load, 200); router.replace({ query: { view: view.value, ...Object.fromEntries(Object.entries(f.value).filter(([, v]) => v).map(([k, v]) => [k, String(v)])) } }) }, { deep: true })
 watch(view, v => { router.replace({ query: { ...route.query, view: v } }); load() })
@@ -62,6 +85,21 @@ const levels = computed(() => {
         <button :aria-pressed="view === 'deps'" @click="view = 'deps'">⛓ Dependencies</button>
       </div>
       <span class="dim">{{ rows?.length ?? '…' }} tasks</span>
+      <span class="grow" />
+      <div class="row" role="group" aria-label="Saved views">
+        <select class="input" aria-label="Apply saved view" @change="(e: any) => { const v = views.find(x => x.id === e.target.value); if (v) applyView(v); e.target.value = '' }">
+          <option value="">Saved views…</option><option v-for="v in views" :key="v.id" :value="v.id">{{ v.isDefault ? '★ ' : '' }}{{ v.name }}</option></select>
+        <input v-model="viewName" class="input" placeholder="view name" aria-label="View name" style="width:120px" />
+        <button class="btn sm" @click="saveView(false)">Save</button><button class="btn sm" title="Open this view by default" @click="saveView(true)">★ Default</button>
+        <button v-if="views.length" class="btn sm ghost" title="Delete last applied/first view" @click="deleteView(views[views.length - 1])">✕</button>
+      </div>
+    </div>
+    <div class="row wrap" style="margin-bottom:8px" role="group" aria-label="Phase">
+      <button v-for="(m, k) in PHASES" :key="k" class="btn sm" :aria-pressed="f.status === m.statuses.join(',')" @click="setPhase(f.status === m.statuses.join(',') ? '' : String(k))">
+        <span aria-hidden="true">{{ m.glyph }}</span>{{ m.ko }}</button>
+      <button class="btn sm" :aria-pressed="f.reviewerId === 'me'" @click="f.reviewerId = f.reviewerId === 'me' ? '' : 'me'">◎ 내가 검토</button>
+      <button class="btn sm" :aria-pressed="f.ownerId === 'me'" @click="f.ownerId = f.ownerId === 'me' ? '' : 'me'">👤 내 소유</button>
+      <select v-model="f.risk" class="input" aria-label="Risk"><option value="">Any risk</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
     </div>
     <div class="row wrap" style="margin-bottom:10px" role="search">
       <input v-model="f.q" class="input" placeholder="Filter title / key" aria-label="Filter by title or key" style="width:200px" />

@@ -375,6 +375,7 @@ public class ApiController {
         out.put("myTasks", tasks.list(Map.of("assigneeType", "HUMAN", "assigneeId", me.id(), "remaining", "true")));
         out.put("humanTasks", tasks.list(Map.of("assigneeType", "HUMAN", "remaining", "true")));
         out.put("review", tasks.list(Map.of("status", "REVIEW")));
+        out.put("verifying", tasks.list(Map.of("status", "VERIFYING")));
         out.put("blocked", tasks.list(Map.of("status", "BLOCKED,FAILED,WAITING_INPUT")));
         out.put("orphaned", tasks.list(Map.of("status", "ASSIGNED,RUNNING")).stream().filter(t -> Boolean.TRUE.equals(t.get("orphaned"))).toList());
         out.put("conflicts", conflicts.list(null, "OPEN"));

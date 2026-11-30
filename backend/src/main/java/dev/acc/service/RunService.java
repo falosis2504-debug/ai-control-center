@@ -169,6 +169,11 @@ public class RunService {
                     (String) run.get("agentId"), (String) run.get("sessionId"), (String) run.get("taskId"), Instant.now(), source, "OBSERVED",
                     Map.of("runId", runId, "source", source)));
             tasks.releaseLease((String) run.get("taskId"));
+            // policy-initiated stops (budget / tool cap / time limit) leave the task visibly blocked for a human decision;
+            // user-initiated cancel/stop already moved the task to CANCELLED/BLOCKED
+            String st = db.scalar(String.class, "SELECT status FROM task WHERE id = ?", run.get("taskId"));
+            if (("RUNNING".equals(st) || "ASSIGNED".equals(st)) && TaskStateMachine.allowed(st, "BLOCKED"))
+                tasks.systemSetStatus((String) run.get("taskId"), "BLOCKED", "[STOPPED] " + run.get("cancelReason"));
         });
     }
 
@@ -298,8 +303,13 @@ public class RunService {
     /** Executor reports git facts (observed by the local agent). */
     @Transactional
     public Map<String, Object> recordGit(In in) {
-        String runId = in.has("runId") ? in.str("runId") : activeForSession(in.str("sessionId")).map(r -> (String) r.get("id")).orElse(null);
-        if (runId == null) throw ApiException.bad("no active run for this session (pass runId)");
+        // the executor often learns the head commit after the agent already reported completion: fall back to the
+        // session's most recent attempt (git facts never move base_commit once set)
+        String runId = in.has("runId") ? in.str("runId") : activeForSession(in.str("sessionId")).map(r -> (String) r.get("id"))
+                .or(() -> in.has("sessionId") ? db.one("SELECT id FROM task_run WHERE session_id = ? ORDER BY started_at DESC LIMIT 1", in.str("sessionId"))
+                        .map(r -> (String) r.get("id")) : java.util.Optional.empty())
+                .orElse(null);
+        if (runId == null) throw ApiException.bad("no attempt for this session (pass runId)");
         Map<String, Object> r = db.require("Run", "SELECT * FROM task_run WHERE id = ?", runId);
         Auth.checkProject((String) r.get("projectId"));
         db.update("""
